@@ -1,0 +1,50 @@
+:root {
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-code: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --bg: #e9ecef;
+  --win: #fbfbfc;
+  --panel: #f3f5f7;
+  --line: #e0e4e9;
+  --fg: #1b1f24;
+  --muted: #66707b;
+  --accent: #0b7a85;
+  --accent-soft: #dcefF1;
+  --code-bg: #f0f3f5;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #08090b; --win: #14171b; --panel: #101316; --line: #232830;
+    --fg: #e6e9ed; --muted: #8a94a0; --accent: #3cc5d0; --accent-soft: #123039;
+    --code-bg: #0d1013;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #08090b; --win: #14171b; --panel: #101316; --line: #232830;
+  --fg: #e6e9ed; --muted: #8a94a0; --accent: #3cc5d0; --accent-soft: #123039;
+  --code-bg: #0d1013;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; margin: 0; }
+
+body {
+  background: var(--win);
+  color: var(--fg);
+  font: 14px/1.5 var(--font-ui);
+  overflow: hidden;
+  user-select: none;
+}
+
+input, button { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: content-box; border: 2px solid transparent; }

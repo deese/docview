@@ -1,0 +1,605 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte'
+  import { Docsets, Entries, Open, OpenExternal, Search, Types } from '../wailsjs/go/main/App.js'
+  import { EventsOn, Quit, WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime.js'
+  import type { main, search } from '../wailsjs/go/models'
+  import { typeColors } from './typeColors'
+  import Catalog from './Catalog.svelte'
+
+  type Nav = { query: string; scope: string | null; selected: number; scroll: number; open: Record<string, boolean> }
+  type Tab = { id: number; title: string; docset: string; url: string; path: string; nav?: Nav }
+  type Heading = { text: string; level: number; el: Element }
+
+  let docsets = $state<main.DocsetInfo[]>([])
+  let query = $state('')
+  let scope = $state<string | null>(null)
+  let results = $state<search.Result[]>([])
+  let selected = $state(0)
+  let searchMs = $state(0)
+  let tabs = $state<Tab[]>([])
+  let activeId = $state(0)
+  let outline = $state.raw<Heading[]>([])
+  // Docsets being packed in the background: id -> files processed so far.
+  let progress = $state<Record<string, number>>({})
+  // Docset the user is waiting on (clicked before it was ready), if any.
+  let waitingFor = $state<string | null>(null)
+  let error = $state('')
+  let showCatalog = $state(false)
+
+  let nextTabId = 1
+  let searchSeq = 0
+  let searchInput: HTMLInputElement
+  const frames = new Map<number, HTMLIFrameElement>()
+
+  const activeTab = $derived(tabs.find((t) => t.id === activeId))
+  const totalSymbols = $derived(docsets.reduce((n, d) => n + d.entries, 0))
+  const scopeKeyword = $derived(scope ? docsets.find((d) => d.id === scope)?.keywords[0] : undefined)
+
+  // --- browsing a docset by type (like Zeal and Dash) --------------------
+
+  // Caches are keyed by docset (and type), so switching scope or tab never
+  // discards what was already loaded.
+  let typesCache = $state.raw<Record<string, main.TypeInfo[]>>({})
+  let entriesCache = $state.raw<Record<string, search.Result[]>>({})
+  let openTypes = $state<Record<string, boolean>>({})
+  const types = $derived(scope ? (typesCache[scope] ?? []) : [])
+  const browsing = $derived(!!scope && !query.trim())
+
+  const entryKey = (docsetId: string, type: string) => `${docsetId}\u0000${type}`
+
+  async function loadTypes(id: string) {
+    if (typesCache[id]) return
+    const list = (await Types(id)) ?? []
+    typesCache = { ...typesCache, [id]: list }
+  }
+
+  async function loadEntries(id: string, type: string) {
+    const key = entryKey(id, type)
+    if (entriesCache[key]) return
+    const list = (await Entries(id, type)) ?? []
+    entriesCache = { ...entriesCache, [key]: list }
+  }
+
+  async function toggleType(type: string) {
+    openTypes[type] = !openTypes[type]
+    if (openTypes[type] && scope) await loadEntries(scope, type)
+  }
+
+  function selectDocset(id: string) {
+    scope = scope === id ? null : id
+    query = ''
+    openTypes = {}
+    if (scope) loadTypes(scope)
+    focusSearch()
+  }
+
+  // The entry shown in the active tab is highlighted in the navigator.
+  const isCurrent = (r: search.Result) => !!activeTab && r.docsetId === activeTab.docset && r.path === activeTab.path
+
+  // --- per-tab navigator state --------------------------------------------
+  // Each tab remembers its query, scope, expanded types, selection and scroll,
+  // so coming back to a tab puts the navigator exactly where it was.
+
+  const resultsList = () => document.querySelector<HTMLElement>('.search .results')
+
+  function snapshotNav(): Nav {
+    return { query, scope, selected, scroll: resultsList()?.scrollTop ?? 0, open: { ...openTypes } }
+  }
+
+  // Selection and scroll to apply once the list they refer to has rendered.
+  let pendingSelected: number | null = null
+  let pendingScroll: number | null = null
+
+  function applyScroll() {
+    if (pendingScroll === null) return
+    const list = resultsList()
+    if (list) list.scrollTop = pendingScroll
+    pendingScroll = null
+  }
+
+  async function restoreNav(nav: Nav) {
+    const sameSearch = query === nav.query && scope === nav.scope
+    query = nav.query
+    scope = nav.scope
+    openTypes = { ...nav.open }
+    pendingSelected = nav.selected
+    pendingScroll = nav.scroll
+
+    if (scope) {
+      const id = scope
+      await loadTypes(id)
+      await Promise.all(Object.keys(nav.open).filter((t) => nav.open[t]).map((t) => loadEntries(id, t)))
+    }
+    await tick()
+    if (!query.trim()) {
+      applyScroll() // browsing: everything is rendered by now
+    } else if (sameSearch) {
+      // No new search will run, so the results on screen are already the right ones.
+      selected = pendingSelected ?? 0
+      pendingSelected = null
+      applyScroll()
+    } // otherwise the search effect applies both when its results arrive
+  }
+
+  // --- theme -------------------------------------------------------------
+
+  function applyTheme(dark: boolean) {
+    const theme = dark ? 'dark' : 'light'
+    document.documentElement.dataset.theme = theme
+    frames.forEach((f) => f.contentWindow?.postMessage({ type: 'theme', theme }, '*'))
+  }
+
+  // --- search ------------------------------------------------------------
+
+  $effect(() => {
+    const q = query.trim()
+    const prefix = scopeKeyword
+    if (!q) {
+      results = []
+      return
+    }
+    const seq = ++searchSeq
+    const started = performance.now()
+    Search(prefix ? `${prefix}:${q}` : q, 60).then((r) => {
+      if (seq !== searchSeq) return // a newer query already answered
+      results = r ?? []
+      selected = pendingSelected ?? 0
+      pendingSelected = null
+      searchMs = Math.round(performance.now() - started)
+      tick().then(applyScroll)
+    })
+  })
+
+  function highlight(name: string, q: string): { text: string; hit: boolean }[] {
+    const needle = q.toLowerCase().replace(/\s+/g, '').replace(/^[^:\s.]+:/, '')
+    const parts: { text: string; hit: boolean }[] = []
+    let ni = 0
+    for (const ch of name) {
+      const hit = ni < needle.length && ch.toLowerCase() === needle[ni]
+      if (hit) ni++
+      const last = parts[parts.length - 1]
+      if (last && last.hit === hit) last.text += ch
+      else parts.push({ text: ch, hit })
+    }
+    return parts
+  }
+
+  // Dash type identifiers that differ from the icon names.
+  const typeAlias = new Map([['struct', 'structure'], ['enum', 'enumeration']])
+
+  function badgeStyle(type: string): string {
+    const key = type.toLowerCase()
+    const [fill, edge] = typeColors.get(typeAlias.get(key) ?? key) ?? typeColors.get('unknown')!
+    return `--fill:${fill};--edge:${edge}`
+  }
+  const badgeLetter = (type: string) => (type ? type[0].toUpperCase() : '·')
+
+  // --- tabs and navigation -----------------------------------------------
+
+  async function openResult(r: search.Result, inNewTab: boolean) {
+    await openPath(r.docsetId, r.path, r.name, inNewTab)
+  }
+
+  async function openPath(docsetId: string, path: string, title: string, inNewTab: boolean) {
+    error = ''
+    // Background packing normally finishes before the first click; if it has
+    // not, block with an overlay instead of showing nothing.
+    if (docsets.find((d) => d.id === docsetId)?.ready === false) waitingFor = docsetId
+    try {
+      const url = await Open(docsetId, path)
+      const reuse = !inNewTab && activeTab
+      if (reuse) {
+        Object.assign(activeTab, { url, path, title, docset: docsetId })
+      } else {
+        // The tab being left keeps its state; the new one starts from the same navigator.
+        const nav = snapshotNav()
+        if (activeTab) activeTab.nav = nav
+        const tab: Tab = { id: nextTabId++, title, docset: docsetId, url, path, nav: { ...nav, open: { ...nav.open } } }
+        tabs.push(tab)
+        activeId = tab.id
+      }
+      docsets = await Docsets() // refreshes the "ready" state after packing
+    } catch (e) {
+      error = String(e)
+    } finally {
+      waitingFor = null
+    }
+  }
+
+  function selectTab(id: number) {
+    if (id === activeId) return
+    if (activeTab) activeTab.nav = snapshotNav()
+    activeId = id
+    const next = tabs.find((t) => t.id === id)
+    if (next?.nav) restoreNav(next.nav)
+  }
+
+  function closeTab(id: number) {
+    const i = tabs.findIndex((t) => t.id === id)
+    if (i < 0) return
+    const wasActive = activeId === id
+    tabs.splice(i, 1)
+    frames.delete(id)
+    if (wasActive) {
+      const next = tabs[Math.min(i, tabs.length - 1)]
+      activeId = next?.id ?? 0
+      if (next?.nav) restoreNav(next.nav)
+    }
+    outline = []
+  }
+
+  function newTab() {
+    if (activeTab) activeTab.nav = snapshotNav()
+    activeId = 0
+    outline = []
+    focusSearch()
+  }
+
+  function frame(node: HTMLIFrameElement, id: number) {
+    frames.set(id, node)
+    node.addEventListener('load', () => {
+      node.contentWindow?.postMessage({ type: 'theme', theme: document.documentElement.dataset.theme }, '*')
+    })
+    return { destroy: () => frames.delete(id) }
+  }
+
+  function onFrameMessage(ev: MessageEvent) {
+    const data = ev.data
+    if (!data || typeof data.type !== 'string') return
+    const entry = [...frames.entries()].find(([, f]) => f.contentWindow === ev.source)
+    if (!entry) return
+    const [id, el] = entry
+    switch (data.type) {
+      case 'nav': {
+        const tab = tabs.find((t) => t.id === id)
+        if (tab && data.title) tab.title = data.title
+        if (id === activeId) outline = readOutline(el)
+        break
+      }
+      case 'external':
+        OpenExternal(data.href)
+        break
+      case 'key':
+        handleShortcut(data.key)
+        break
+    }
+  }
+
+  function readOutline(el: HTMLIFrameElement): Heading[] {
+    const doc = el.contentDocument
+    if (!doc) return []
+    return [...doc.querySelectorAll('h1, h2, h3')]
+      .slice(0, 80)
+      .map((h) => ({ text: (h.textContent ?? '').replace(/[¶#]\s*$/, '').trim(), level: Number(h.tagName[1]), el: h }))
+      .filter((h) => h.text)
+  }
+
+  $effect(() => {
+    // Recompute the outline when switching tabs.
+    const id = activeId
+    outline = []
+    const el = frames.get(id)
+    if (el?.contentDocument?.readyState === 'complete') outline = readOutline(el)
+  })
+
+  const tabLabel = (t: Tab) => t.title.replace(/\s+—.*$/, '')
+
+  // With more tabs than fit, keep the active one in view.
+  $effect(() => {
+    void activeId
+    void tabs.length
+    tick().then(() => document.querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }))
+  })
+
+  // --- keyboard ----------------------------------------------------------
+
+  async function focusSearch() {
+    await tick()
+    searchInput?.focus()
+    searchInput?.select()
+  }
+
+  function handleShortcut(key: string) {
+    if (key === 'k') focusSearch()
+    else if (key === 'w' && activeId) closeTab(activeId)
+    else if (key === 't') newTab()
+  }
+
+  function handleKeydown(ev: KeyboardEvent) {
+    if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't'].includes(ev.key.toLowerCase())) {
+      ev.preventDefault()
+      handleShortcut(ev.key.toLowerCase())
+    }
+  }
+
+  function handleSearchKey(ev: KeyboardEvent) {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      if (!results.length) return
+      selected = (selected + (ev.key === 'ArrowDown' ? 1 : results.length - 1)) % results.length
+      document.querySelector('.res.sel')?.scrollIntoView({ block: 'nearest' })
+    } else if (ev.key === 'Enter' && results[selected]) {
+      ev.preventDefault()
+      openResult(results[selected], ev.ctrlKey || ev.metaKey)
+    } else if (ev.key === 'Escape') {
+      query = ''
+    }
+  }
+
+  // --- lifecycle ---------------------------------------------------------
+
+  onMount(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const onTheme = () => applyTheme(media.matches)
+    applyTheme(media.matches)
+    media.addEventListener('change', onTheme)
+    window.addEventListener('message', onFrameMessage)
+    const stopProgress = EventsOn('pack:progress', (p: { id: string; files: number }) => (progress[p.id] = p.files))
+    const stopDone = EventsOn('pack:done', async (p: { id: string }) => {
+      delete progress[p.id]
+      docsets = (await Docsets()) ?? [] // refresh the "ready" flags
+    })
+    Docsets().then((d) => (docsets = d ?? []))
+    focusSearch()
+    return () => {
+      media.removeEventListener('change', onTheme)
+      window.removeEventListener('message', onFrameMessage)
+      stopProgress()
+      stopDone()
+    }
+  })
+
+  const titleOf = (id: string) => docsets.find((d) => d.id === id)?.title ?? id
+  const preparing = $derived(Object.entries(progress))
+  const preparingLabel = $derived(
+    preparing.map(([id, files]) => `${titleOf(id)} (${files.toLocaleString('es-ES')} archivos)`).join(' · '),
+  )
+</script>
+
+<svelte:window onkeydown={handleKeydown} />
+
+{#if showCatalog}
+  <Catalog onclose={() => (showCatalog = false)} oninstalled={async () => (docsets = (await Docsets()) ?? [])} />
+{/if}
+
+<div class="window">
+  <header class="titlebar" style="--wails-draggable: drag" ondblclick={WindowToggleMaximise} role="presentation">
+    <div class="tabs" role="tablist" onwheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
+      {#each tabs as t (t.id)}
+        <div class="tab" class:on={t.id === activeId} role="tab" aria-selected={t.id === activeId} tabindex="0"
+             onclick={() => selectTab(t.id)} ondblclick={(e) => e.stopPropagation()}
+             onkeydown={(e) => e.key === 'Enter' && selectTab(t.id)}>
+          <span class="dot"></span>
+          <span class="label">{tabLabel(t)}</span>
+          <button class="x" aria-label="Cerrar pestaña" onclick={(e) => { e.stopPropagation(); closeTab(t.id) }}>×</button>
+        </div>
+      {/each}
+      <button class="plus" aria-label="Nueva pestaña" title="Nueva pestaña (Ctrl+T)" onclick={newTab} ondblclick={(e) => e.stopPropagation()}>+</button>
+    </div>
+    <div class="drag-gap"></div>
+    <div class="winctl" style="--wails-draggable: no-drag" ondblclick={(e) => e.stopPropagation()} role="presentation">
+      <button aria-label="Minimizar" onclick={WindowMinimise}>&#8212;</button>
+      <button aria-label="Maximizar" onclick={WindowToggleMaximise}>&#9633;</button>
+      <button class="close" aria-label="Cerrar" onclick={Quit}>&#10005;</button>
+    </div>
+  </header>
+
+  <div class="app">
+    <nav class="rail" aria-label="Docsets">
+      {#each docsets as d (d.id)}
+        <button class="ds" class:on={scope === d.id} class:busy={d.id in progress}
+                title={d.id in progress ? `${d.title} (preparando…)` : d.title}
+                onclick={() => selectDocset(d.id)}>
+          {d.title.slice(0, 2)}
+        </button>
+      {/each}
+      <button class="ds add" aria-label="Instalar docsets" title="Instalar docsets" onclick={() => (showCatalog = true)}>+</button>
+    </nav>
+
+    <section class="search">
+      <div class="field">
+        <span class="glass" aria-hidden="true">&#9906;</span>
+        <input id="q" bind:this={searchInput} bind:value={query} onkeydown={handleSearchKey}
+               placeholder={scope ? `Buscar en ${docsets.find((d) => d.id === scope)?.title}` : 'Buscar en todos los docsets'}
+               aria-label="Buscar" autocomplete="off" spellcheck="false" />
+        <kbd>Ctrl</kbd><kbd>K</kbd>
+      </div>
+      <div class="count">
+        {#if query.trim()}
+          <span>{results.length} resultados</span><span>{searchMs} ms</span>
+        {:else}
+          <span>{docsets.length} docsets · {totalSymbols.toLocaleString('es-ES')} símbolos</span>
+        {/if}
+      </div>
+      {#if browsing}
+        <div class="results browse">
+          {#each types as t (t.type)}
+            <button class="type" aria-expanded={!!openTypes[t.type]} onclick={() => toggleType(t.type)}>
+              <span class="chev" class:open={openTypes[t.type]}>&#9656;</span>
+              <span class="badge" style={badgeStyle(t.type)}>{badgeLetter(t.type)}</span>
+              <span class="tname">{t.type}</span>
+              <span class="n">{t.count.toLocaleString('es-ES')}</span>
+            </button>
+            {#if openTypes[t.type]}
+              {#each entriesCache[entryKey(scope ?? '', t.type)] ?? [] as r (r.path + r.name)}
+                <div class="res entry" class:cur={isCurrent(r)} role="option" aria-selected={isCurrent(r)} tabindex="-1"
+                     onclick={() => openResult(r, false)} onkeydown={() => {}}>
+                  <span></span>
+                  <span class="name">{r.name}</span>
+                </div>
+              {:else}
+                <div class="loading">Cargando…</div>
+              {/each}
+            {/if}
+          {:else}
+            <div class="loading">Cargando tipos…</div>
+          {/each}
+        </div>
+      {:else}
+      <ul class="results">
+        {#each results as r, i (r.docsetId + r.path + r.name)}
+          <li class="res" class:sel={i === selected} class:cur={isCurrent(r)} role="option" aria-selected={i === selected}
+              onclick={() => openResult(r, false)} onkeydown={() => {}} onmouseenter={() => (selected = i)}>
+            <span class="badge" style={badgeStyle(r.type)}>{badgeLetter(r.type)}</span>
+            <span class="name">{#each highlight(r.name, query) as p}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
+            <span class="src">{r.docset.replace(/\s*\(.*\)$/, '')}</span>
+          </li>
+        {/each}
+        {#if query.trim() && !results.length}
+          <li class="empty">Sin resultados para «{query.trim()}»</li>
+        {/if}
+      </ul>
+      {/if}
+    </section>
+
+    <main class="doc">
+      {#each tabs as t (t.id)}
+        <iframe use:frame={t.id} class:hidden={t.id !== activeId} src={t.url} title={t.title}></iframe>
+      {/each}
+      {#if !activeTab}
+        <div class="welcome">
+          <h1>Docview</h1>
+          <p>Escribe para buscar. <kbd>↑</kbd> <kbd>↓</kbd> navegan, <kbd>Enter</kbd> abre, <kbd>Ctrl</kbd> + <kbd>Enter</kbd> abre en una pestaña nueva.</p>
+          {#if !docsets.length}
+            <p class="hint">No se ha encontrado ningún docset. Copia carpetas <code>.docset</code> a <code>%APPDATA%\docview\docsets</code>.</p>
+          {/if}
+        </div>
+      {/if}
+      {#if waitingFor}
+        <div class="overlay" role="status">
+          <div class="card">
+            <strong>Preparando {titleOf(waitingFor)}</strong>
+            <span>Solo la primera vez, puede tardar un par de minutos. {(progress[waitingFor] ?? 0).toLocaleString('es-ES')} archivos procesados.</span>
+          </div>
+        </div>
+      {/if}
+      {#if error}
+        <div class="overlay"><div class="card err"><strong>No se pudo abrir</strong><span>{error}</span>
+          <button onclick={() => (error = '')}>Cerrar</button></div></div>
+      {/if}
+    </main>
+
+    <aside class="outline" aria-label="En esta página">
+      <h3>En esta página</h3>
+      {#each outline as h}
+        <button class="item l{h.level}" onclick={() => h.el.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>
+      {:else}
+        <p class="none">Sin encabezados</p>
+      {/each}
+    </aside>
+  </div>
+
+  <footer class="status">
+    <span>{activeTab ? docsets.find((d) => d.id === activeTab.docset)?.title : 'Sin documento abierto'}</span>
+    {#if preparing.length}
+      <span class="preparing" role="status">Preparando {preparingLabel}</span>
+    {:else}
+      <span>{docsets.length} docsets activos · {totalSymbols.toLocaleString('es-ES')} símbolos</span>
+    {/if}
+    <span>Sin conexión</span>
+  </footer>
+</div>
+
+<style>
+  .window { display: flex; flex-direction: column; height: 100%; background: var(--win); }
+
+  /* Title bar */
+  .titlebar { display: flex; align-items: flex-end; gap: 12px; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 0 0 10px; min-height: 42px; }
+  /* The bar itself is a window drag region (set on .titlebar); only the
+     controls inside it opt out. The tabs shrink and scroll before they can
+     take the width reserved by .drag-gap, so there is always room to grab. */
+  .tabs { display: flex; gap: 2px; flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; align-items: flex-end; }
+  .drag-gap { flex: 1 0 96px; align-self: stretch; }
+  .tabs::-webkit-scrollbar { height: 4px; }
+  .tabs::-webkit-scrollbar-thumb { background: var(--muted); border: 0; border-radius: 2px; }
+  .tab, .plus { --wails-draggable: no-drag; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 12.5px; color: var(--muted); border-radius: 7px 7px 0 0; white-space: nowrap; flex: 0 1 200px; min-width: 120px; max-width: 240px; cursor: default; }
+  .tab .label { overflow: hidden; text-overflow: ellipsis; }
+  .tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .6; flex: none; }
+  .tab.on { background: var(--win); color: var(--fg); border: 1px solid var(--line); border-bottom: 0; margin-bottom: -1px; padding-bottom: 7px; }
+  .tab.on .dot { background: var(--accent); opacity: 1; }
+  .x, .plus { background: none; border: 0; color: var(--muted); border-radius: 4px; width: 20px; height: 20px; line-height: 1; padding: 0; }
+  .x:hover, .plus:hover { background: var(--line); color: var(--fg); }
+  .plus { margin: 0 4px 6px; font-size: 16px; flex: none; position: sticky; right: 0; background: var(--panel); }
+  .winctl { display: flex; align-self: stretch; }
+  .winctl button { background: none; border: 0; width: 46px; color: var(--muted); font-size: 12px; }
+  .winctl button:hover { background: var(--line); color: var(--fg); }
+  .winctl .close:hover { background: #c42b1c; color: #fff; }
+
+  .app { display: grid; grid-template-columns: 56px 320px minmax(0, 1fr) 200px; flex: 1; min-height: 0; }
+
+  /* Docset rail */
+  .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 0; overflow-y: auto; }
+  .ds { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font: 500 11px var(--font-code); color: var(--muted); border: 1px solid var(--line); background: var(--win); }
+  .ds:hover { color: var(--fg); }
+  .ds.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  .ds.busy, .ds.add { border-style: dashed; }
+  .ds.add { background: transparent; font-size: 16px; }
+  .res.cur { box-shadow: inset 2px 0 0 var(--accent); }
+  .res.cur .name { font-weight: 600; }
+  .preparing { color: var(--accent); }
+  @media (prefers-reduced-motion: no-preference) {
+    .ds.busy { animation: pulse 1.4s ease-in-out infinite; }
+  }
+  @keyframes pulse { 50% { opacity: .45; } }
+
+  /* Search */
+  .search { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .field { display: flex; align-items: center; gap: 8px; margin: 14px 14px 10px; padding: 0 12px; height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--win); }
+  .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 15px; user-select: text; }
+  .glass { color: var(--muted); }
+  kbd { font: 500 11px var(--font-code); color: var(--muted); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+  .count { padding: 0 18px 6px; font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; }
+  .results { list-style: none; margin: 0; padding: 0 8px 12px; overflow-y: auto; flex: 1; }
+  .res { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; cursor: default; }
+  .res.sel { background: var(--accent-soft); }
+  /* Tile colors per symbol type come from the Dash/Zeal type icons (see typeColors.ts). */
+  .badge { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; font: 600 12px var(--font-code); line-height: 1; color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, .35); background: var(--fill, #414141); border: 1px solid var(--edge, #0d0d0d); }
+  .name { font: 13px var(--font-code); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name mark { background: none; color: var(--accent); font-weight: 600; }
+  .src { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .empty { padding: 18px; color: var(--muted); text-align: center; }
+
+  /* Browse by type */
+  .browse { display: flex; flex-direction: column; }
+  .type { display: grid; grid-template-columns: 14px 22px 1fr auto; align-items: center; gap: 8px; text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 7px; }
+  .type:hover { background: var(--panel); }
+  .type .tname { font-weight: 500; }
+  .type .n { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chev { color: var(--muted); font-size: 11px; transition: transform .12s; }
+  .chev.open { transform: rotate(90deg); }
+  .entry { grid-template-columns: 22px 1fr; padding-left: 26px; content-visibility: auto; contain-intrinsic-size: auto 32px; }
+  .entry:hover { background: var(--accent-soft); }
+  .loading { padding: 8px 18px; color: var(--muted); font-size: 12.5px; }
+
+  /* Reader */
+  .doc { position: relative; min-width: 0; min-height: 0; background: var(--win); }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+  iframe.hidden { display: none; }
+  .welcome { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 4px; padding: 24px; text-align: center; color: var(--muted); }
+  .welcome h1 { font: 600 28px var(--font-code); color: var(--fg); margin: 0 0 6px; }
+  .welcome p { margin: 4px 0; max-width: 52ch; }
+  .hint code { font-family: var(--font-code); }
+  .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--win) 70%, transparent); backdrop-filter: blur(2px); }
+  .card { display: grid; gap: 6px; padding: 18px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; max-width: 460px; user-select: text; }
+  .card span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .card.err { border-color: #c42b1c; }
+  .card button { justify-self: start; margin-top: 4px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--win); }
+
+  /* Outline */
+  .outline { border-left: 1px solid var(--line); padding: 20px 14px; overflow-y: auto; font-size: 12.5px; display: flex; flex-direction: column; }
+  .outline h3 { margin: 0 0 10px 10px; font: 500 11px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .outline .item { text-align: left; background: none; border: 0; border-left: 2px solid transparent; color: var(--muted); padding: 3px 8px 3px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .outline .item:hover { color: var(--accent); border-left-color: var(--accent); }
+  .outline .l2 { padding-left: 20px; }
+  .outline .l3 { padding-left: 30px; }
+  .outline .none { margin: 0 0 0 10px; color: var(--muted); }
+
+  .status { display: flex; justify-content: space-between; gap: 12px; padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); font-size: 11.5px; color: var(--muted); }
+
+  @media (max-width: 1000px) {
+    .app { grid-template-columns: 56px 280px minmax(0, 1fr); }
+    .outline { display: none; }
+  }
+</style>

@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"docview/internal/catalog"
+	"docview/internal/docset"
+	"docview/internal/search"
+)
+
+const defaultResultLimit = 60
+
+// DocsetInfo describes an installed docset to the interface.
+type DocsetInfo struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Entries  int      `json:"entries"`
+	Ready    bool     `json:"ready"`
+	Keywords []string `json:"keywords"`
+	Landing  string   `json:"landing"`
+}
+
+// App is the object bound to the frontend.
+type App struct {
+	ctx      context.Context
+	cacheDir string
+	dirs     []string
+
+	loadMu sync.Mutex // serializes (re)loading; held while scanning docsets
+	loaded bool
+
+	mu      sync.RWMutex
+	docsets []*docset.Docset
+	byID    map[string]*docset.Docset
+	index   *search.Index
+
+	packLocks  sync.Map // docset ID -> *sync.Mutex, one packing run per docset
+	installing sync.Map // catalog name -> true while its install runs
+
+	catalog *catalog.Client
+}
+
+// NewApp creates the application and locates the docset library folders.
+func NewApp() *App {
+	cache, _ := os.UserCacheDir()   // %LOCALAPPDATA%
+	config, _ := os.UserConfigDir() // %APPDATA%
+	return &App{
+		cacheDir: filepath.Join(cache, "docview"),
+		catalog:  catalog.New(filepath.Join(cache, "docview", "catalog.json")),
+		dirs: []string{
+			filepath.Join(config, "docview", "docsets"),
+			// Reuse docsets already installed by Zeal, read-only.
+			filepath.Join(cache, "Zeal", "Zeal", "docsets"),
+		},
+	}
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.ensureLoaded()
+	go a.prepareAll() // pack tarix docsets now so the first click is instant
+}
+
+// ensureLoaded blocks until the first docset scan has finished. The frontend
+// can call in before startup completes, so every query goes through it.
+func (a *App) ensureLoaded() {
+	a.loadMu.Lock()
+	defer a.loadMu.Unlock()
+	if !a.loaded {
+		a.reload()
+	}
+}
+
+// shutdown releases every open documentation source.
+func (a *App) shutdown(_ context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, d := range a.docsets {
+		d.Close()
+	}
+}
+
+func (a *App) docset(id string) *docset.Docset {
+	a.ensureLoaded()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.byID[id]
+}
+
+// Reload rescans the library folders and rebuilds the search index.
+func (a *App) Reload() error {
+	a.loadMu.Lock()
+	defer a.loadMu.Unlock()
+	a.reload()
+	return nil
+}
+
+// reload does the scan; the caller must hold loadMu.
+func (a *App) reload() {
+	defer func() { a.loaded = true }()
+	found, failed := docset.Discover(a.dirs...)
+	for path, err := range failed {
+		fmt.Fprintf(os.Stderr, "docview: skipped %s: %v\n", path, err)
+	}
+
+	byID := make(map[string]*docset.Docset, len(found))
+	for _, d := range found {
+		byID[d.ID] = d
+	}
+
+	a.mu.Lock()
+	for _, old := range a.docsets {
+		old.Close()
+	}
+	a.docsets, a.byID, a.index = found, byID, search.NewIndex(found)
+	a.mu.Unlock()
+}
+
+// Docsets lists the installed docsets.
+func (a *App) Docsets() []DocsetInfo {
+	a.ensureLoaded()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	out := make([]DocsetInfo, 0, len(a.docsets))
+	for _, d := range a.docsets {
+		out = append(out, DocsetInfo{
+			ID: d.ID, Title: d.Title, Entries: len(d.Entries), Ready: d.Ready(),
+			Keywords: d.Keywords, Landing: d.IndexPath,
+		})
+	}
+	return out
+}
+
+// Search runs a fuzzy query over all installed docsets.
+func (a *App) Search(query string, limit int) []search.Result {
+	if limit <= 0 {
+		limit = defaultResultLimit
+	}
+	a.ensureLoaded()
+	a.mu.RLock()
+	ix := a.index
+	a.mu.RUnlock()
+	if ix == nil {
+		return nil
+	}
+	return ix.Search(query, limit)
+}
+
+// TypeInfo is a symbol type present in a docset with its entry count.
+type TypeInfo struct {
+	Type  string `json:"type"`
+	Count int    `json:"count"`
+}
+
+// Types lists the symbol types of a docset, alphabetically.
+func (a *App) Types(id string) []TypeInfo {
+	d := a.docset(id)
+	if d == nil {
+		return nil
+	}
+	counts := map[string]int{}
+	for _, e := range d.Entries {
+		counts[e.Type]++
+	}
+	out := make([]TypeInfo, 0, len(counts))
+	for t, n := range counts {
+		out = append(out, TypeInfo{Type: t, Count: n})
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Type) < strings.ToLower(out[j].Type) })
+	return out
+}
+
+// Entries lists every symbol of one type in a docset, alphabetically.
+func (a *App) Entries(id, typ string) []search.Result {
+	d := a.docset(id)
+	if d == nil {
+		return nil
+	}
+	var out []search.Result
+	for _, e := range d.Entries {
+		if e.Type == typ {
+			out = append(out, search.Result{DocsetID: d.ID, Docset: d.Title, Name: e.Name, Type: e.Type, Path: e.Path})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out
+}
+
+// Open prepares the docset if needed and returns the reader URL for path.
+func (a *App) Open(id, path string) (string, error) {
+	d := a.docset(id)
+	if d == nil {
+		return "", fmt.Errorf("unknown docset %q", id)
+	}
+	if err := a.prepare(d); err != nil {
+		return "", err
+	}
+	if path == "" {
+		path = d.IndexPath
+	}
+	return docURL(id, path), nil
+}
+
+// prepare packs a tarix docset if it is not ready, emitting "pack:progress"
+// events with the file count and "pack:done" when finished. Concurrent calls
+// for the same docset wait for the first one instead of packing twice.
+func (a *App) prepare(d *docset.Docset) error {
+	if d.Ready() {
+		return nil
+	}
+	lock, _ := a.packLocks.LoadOrStore(d.ID, &sync.Mutex{})
+	mu := lock.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	if d.Ready() { // another caller finished while we waited
+		return nil
+	}
+
+	a.emit("pack:progress", map[string]any{"id": d.ID, "files": 0})
+	err := d.EnsureDocuments(a.cacheDir, func(n int) {
+		a.emit("pack:progress", map[string]any{"id": d.ID, "files": n})
+	})
+	a.emit("pack:done", map[string]any{"id": d.ID, "ok": err == nil})
+	return err
+}
+
+// prepareAll packs every docset that is not ready, one at a time.
+func (a *App) prepareAll() {
+	a.mu.RLock()
+	pending := slices.Clone(a.docsets)
+	a.mu.RUnlock()
+	for _, d := range pending {
+		if err := a.prepare(d); err != nil {
+			fmt.Fprintf(os.Stderr, "docview: prepare %s: %v\n", d.ID, err)
+		}
+	}
+}
+
+// emit sends an event to the frontend; it is a no-op without the Wails
+// runtime (tests).
+func (a *App) emit(name string, data any) {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, name, data)
+	}
+}
+
+// OpenExternal opens a URL in the system browser.
+func (a *App) OpenExternal(url string) {
+	runtime.BrowserOpenURL(a.ctx, url)
+}

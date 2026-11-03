@@ -1,0 +1,289 @@
+// Package catalog lists the official Dash docsets and installs them. It uses
+// the same endpoints as Zeal: the api.zealdocs.org index and the
+// go.zealdocs.org redirector in front of Kapeli's mirrors.
+package catalog
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	defaultIndexURL    = "https://api.zealdocs.org/v1/docsets"
+	defaultDownloadURL = "https://go.zealdocs.org/d/com.kapeli"
+	defaultTTL         = 24 * time.Hour
+
+	// maxExtracted bounds the unpacked size so a corrupt or hostile archive
+	// cannot fill the disk.
+	maxExtracted = 3 << 30
+)
+
+// validName restricts docset names to what the index uses, since the name ends
+// up in a URL and a directory name.
+var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// Entry is a docset offered by the catalog.
+type Entry struct {
+	Name     string   `json:"name"`
+	Title    string   `json:"title"`
+	Versions []string `json:"versions"`
+	Size     int64    `json:"size"`
+	Extra    struct {
+		Keywords []string `json:"keywords"`
+	} `json:"extra"`
+}
+
+// Latest returns the newest version listed, or "" when the index has none.
+func (e Entry) Latest() string {
+	if len(e.Versions) == 0 {
+		return ""
+	}
+	return e.Versions[0]
+}
+
+// Client talks to the catalog. The zero value is not usable; use New.
+type Client struct {
+	HTTP        *http.Client
+	CacheFile   string        // where the index is cached between runs
+	TTL         time.Duration // how long a cached index stays fresh
+	IndexURL    string
+	DownloadURL string
+}
+
+// New returns a client that caches the index at cacheFile.
+func New(cacheFile string) *Client {
+	return &Client{
+		HTTP:        &http.Client{}, // no overall timeout: docsets are large
+		CacheFile:   cacheFile,
+		TTL:         defaultTTL,
+		IndexURL:    defaultIndexURL,
+		DownloadURL: defaultDownloadURL,
+	}
+}
+
+// List returns the catalog, from the cache when fresh. If the network fails
+// it falls back to a stale cache so the catalog still opens offline.
+func (c *Client) List(ctx context.Context) ([]Entry, error) {
+	if st, err := os.Stat(c.CacheFile); err == nil && time.Since(st.ModTime()) < c.TTL {
+		if entries, err := readIndex(c.CacheFile); err == nil {
+			return entries, nil
+		}
+	}
+
+	data, err := c.fetchIndex(ctx)
+	if err != nil {
+		if entries, cacheErr := readIndex(c.CacheFile); cacheErr == nil {
+			return entries, nil
+		}
+		return nil, err
+	}
+	var entries []Entry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("parse catalog: %w", err)
+	}
+	_ = writeAtomic(c.CacheFile, data) // a failed cache write only costs a refetch
+	return entries, nil
+}
+
+func (c *Client) fetchIndex(ctx context.Context) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.IndexURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("catalog: %s", resp.Status)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+}
+
+func readIndex(file string) ([]Entry, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var entries []Entry
+	return entries, json.Unmarshal(data, &entries)
+}
+
+func writeAtomic(file string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, file)
+}
+
+// Install downloads the latest version of e into libDir/<name>.docset.
+// progress receives bytes downloaded and the total (-1 when unknown). The
+// docset appears atomically: it is unpacked to a ".partial" folder and renamed
+// only after the whole archive has been read and verified by gzip's checksum.
+func (c *Client) Install(ctx context.Context, e Entry, libDir string, progress func(done, total int64)) error {
+	if !validName.MatchString(e.Name) {
+		return fmt.Errorf("invalid docset name %q", e.Name)
+	}
+	final := filepath.Join(libDir, e.Name+".docset")
+	if _, err := os.Stat(final); err == nil {
+		return fmt.Errorf("%s is already installed", e.Name)
+	}
+	partial := final + ".partial"
+	if err := os.RemoveAll(partial); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(partial, 0o755); err != nil {
+		return err
+	}
+	if err := c.download(ctx, e, partial, progress); err != nil {
+		_ = os.RemoveAll(partial)
+		return err
+	}
+	if err := os.Rename(partial, final); err != nil {
+		_ = os.RemoveAll(partial)
+		return err
+	}
+	return nil
+}
+
+func (c *Client) download(ctx context.Context, e Entry, dest string, progress func(done, total int64)) error {
+	src := c.DownloadURL + "/" + url.PathEscape(e.Name) + "/latest"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download %s: %s", e.Name, resp.Status)
+	}
+
+	body := &countingReader{r: resp.Body, total: resp.ContentLength, progress: progress}
+	if err := extract(body, dest); err != nil {
+		return fmt.Errorf("unpack %s: %w", e.Name, err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "Contents", "Info.plist")); err != nil {
+		return fmt.Errorf("%s: archive is not a docset (no Contents/Info.plist)", e.Name)
+	}
+	return writeMeta(dest, e)
+}
+
+// writeMeta records the catalog metadata next to the docset, in the format
+// Zeal uses, so titles, versions and keywords survive without the network.
+func writeMeta(dir string, e Entry) error {
+	meta := map[string]any{"name": e.Name, "title": e.Title, "version": e.Latest()}
+	if len(e.Extra.Keywords) > 0 {
+		meta["extra"] = map[string]any{"keywords": e.Extra.Keywords}
+	}
+	data, err := json.MarshalIndent(meta, "", "    ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "meta.json"), data, 0o644)
+}
+
+type countingReader struct {
+	r        io.Reader
+	done     int64
+	total    int64
+	progress func(done, total int64)
+	lastEmit int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.done += int64(n)
+	if c.progress != nil && (c.done-c.lastEmit >= 256<<10 || err != nil) {
+		c.lastEmit = c.done
+		c.progress(c.done, c.total)
+	}
+	return n, err
+}
+
+// extract unpacks a gzip'd tar into dest, dropping the archive's top-level
+// "<Name>.docset" folder. Writes go through os.Root, which rejects any path
+// that would escape dest.
+func extract(r io.Reader, dest string) error {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	tr := tar.NewReader(zr)
+	var written int64
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			// Drain so gzip verifies its trailing checksum.
+			_, err := io.Copy(io.Discard, zr)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		clean := path.Clean(strings.TrimPrefix(h.Name, "./"))
+		if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+			return fmt.Errorf("unsafe path in archive: %q", h.Name)
+		}
+		_, rel, ok := strings.Cut(clean, "/")
+		if !ok || rel == "" {
+			continue // the top-level folder itself
+		}
+
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if err := root.MkdirAll(rel, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if dir := path.Dir(rel); dir != "." {
+				if err := root.MkdirAll(dir, 0o755); err != nil {
+					return err
+				}
+			}
+			out, err := root.Create(rel)
+			if err != nil {
+				return err
+			}
+			n, copyErr := io.Copy(out, io.LimitReader(tr, maxExtracted-written+1))
+			if closeErr := out.Close(); copyErr == nil {
+				copyErr = closeErr
+			}
+			if copyErr != nil {
+				return copyErr
+			}
+			if written += n; written > maxExtracted {
+				return fmt.Errorf("archive exceeds %d bytes unpacked", int64(maxExtracted))
+			}
+		}
+		// Symlinks, devices and pax headers are skipped on purpose.
+	}
+}

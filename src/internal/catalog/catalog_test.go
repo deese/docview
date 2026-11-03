@@ -1,0 +1,207 @@
+package catalog
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type file struct{ name, body string }
+
+func buildArchive(t *testing.T, files ...file) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, f := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0o644, Size: int64(len(f.body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(f.body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func fakeServer(t *testing.T, archive []byte, hits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	entries := []Entry{{Name: "Fake", Title: "Fake Docs", Versions: []string{"2.0", "1.0"}, Size: int64(len(archive))}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/index", func(w http.ResponseWriter, r *http.Request) {
+		if hits != nil {
+			hits.Add(1)
+		}
+		_ = json.NewEncoder(w).Encode(entries)
+	})
+	mux.HandleFunc("/d/Fake/latest", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archive)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newClient(t *testing.T, srv *httptest.Server) *Client {
+	c := New(filepath.Join(t.TempDir(), "catalog.json"))
+	c.IndexURL = srv.URL + "/index"
+	c.DownloadURL = srv.URL + "/d"
+	return c
+}
+
+func goodArchive(t *testing.T) []byte {
+	return buildArchive(t,
+		file{"Fake.docset/Contents/Info.plist", "<plist/>"},
+		file{"Fake.docset/Contents/Resources/Documents/index.html", "<h1>hi</h1>"},
+	)
+}
+
+func TestListCachesAndFallsBack(t *testing.T) {
+	var hits atomic.Int32
+	srv := fakeServer(t, goodArchive(t), &hits)
+	c := newClient(t, srv)
+
+	for i := 0; i < 2; i++ {
+		got, err := c.List(context.Background())
+		if err != nil || len(got) != 1 || got[0].Latest() != "2.0" {
+			t.Fatalf("List #%d = %+v, %v", i, got, err)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("fresh cache should avoid refetching, got %d fetches", hits.Load())
+	}
+
+	// Expired cache plus a dead server: the stale copy keeps the catalog usable.
+	c.TTL = 0
+	srv.Close()
+	if got, err := c.List(context.Background()); err != nil || len(got) != 1 {
+		t.Fatalf("expected stale fallback, got %+v, %v", got, err)
+	}
+}
+
+func TestInstall(t *testing.T) {
+	srv := fakeServer(t, goodArchive(t), nil)
+	c := newClient(t, srv)
+	lib := t.TempDir()
+	entry := Entry{Name: "Fake", Title: "Fake Docs", Versions: []string{"2.0"}}
+
+	var last int64
+	if err := c.Install(context.Background(), entry, lib, func(done, _ int64) { last = done }); err != nil {
+		t.Fatal(err)
+	}
+	if last == 0 {
+		t.Error("progress callback never fired")
+	}
+	for _, p := range []string{"Contents/Info.plist", "Contents/Resources/Documents/index.html", "meta.json"} {
+		if _, err := os.Stat(filepath.Join(lib, "Fake.docset", filepath.FromSlash(p))); err != nil {
+			t.Errorf("missing %s: %v", p, err)
+		}
+	}
+	meta, _ := os.ReadFile(filepath.Join(lib, "Fake.docset", "meta.json"))
+	if !strings.Contains(string(meta), `"version": "2.0"`) || !strings.Contains(string(meta), "Fake Docs") {
+		t.Errorf("unexpected meta.json: %s", meta)
+	}
+	if _, err := os.Stat(filepath.Join(lib, "Fake.docset.partial")); err == nil {
+		t.Error("partial folder left behind")
+	}
+	if err := c.Install(context.Background(), entry, lib, nil); err == nil {
+		t.Error("reinstalling must fail instead of overwriting")
+	}
+}
+
+func TestInstallRejectsEscapingPaths(t *testing.T) {
+	evil := buildArchive(t,
+		file{"Fake.docset/Contents/Info.plist", "<plist/>"},
+		file{"Fake.docset/a/../../../evil.txt", "pwned"},
+	)
+	srv := fakeServer(t, evil, nil)
+	c := newClient(t, srv)
+	lib := t.TempDir()
+
+	err := c.Install(context.Background(), Entry{Name: "Fake"}, lib, nil)
+	if err == nil {
+		t.Fatal("archive with escaping path must be rejected")
+	}
+	if _, statErr := os.Stat(filepath.Join(filepath.Dir(lib), "evil.txt")); statErr == nil {
+		t.Fatal("file was written outside the library")
+	}
+	if entries, _ := os.ReadDir(lib); len(entries) != 0 {
+		t.Fatalf("failed install left files behind: %v", entries)
+	}
+}
+
+func TestInstallRejectsBadNamesAndNonDocsets(t *testing.T) {
+	srv := fakeServer(t, buildArchive(t, file{"Fake.docset/readme.txt", "x"}), nil)
+	c := newClient(t, srv)
+	lib := t.TempDir()
+
+	for _, name := range []string{"../x", "a/b", "", "-rf", "a b"} {
+		if err := c.Install(context.Background(), Entry{Name: name}, lib, nil); err == nil {
+			t.Errorf("name %q should be rejected", name)
+		}
+	}
+	if err := c.Install(context.Background(), Entry{Name: "Fake"}, lib, nil); err == nil {
+		t.Error("archive without Info.plist should be rejected")
+	}
+	if entries, _ := os.ReadDir(lib); len(entries) != 0 {
+		t.Fatalf("rejected install left files behind: %v", entries)
+	}
+}
+
+func TestInstallCancel(t *testing.T) {
+	srv := fakeServer(t, goodArchive(t), nil)
+	c := newClient(t, srv)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := c.Install(ctx, Entry{Name: "Fake"}, t.TempDir(), nil); err == nil {
+		t.Fatal("cancelled context must abort the install")
+	}
+}
+
+// TestRealCatalog hits the live Zeal API and installs the smallest docset. It
+// is skipped unless DOCVIEW_NET=1 so the normal suite stays offline.
+func TestRealCatalog(t *testing.T) {
+	if os.Getenv("DOCVIEW_NET") != "1" {
+		t.Skip("set DOCVIEW_NET=1 to run against the live catalog")
+	}
+	c := New(filepath.Join(t.TempDir(), "catalog.json"))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	entries, err := c.List(ctx)
+	if err != nil || len(entries) < 100 {
+		t.Fatalf("catalog: %d entries, %v", len(entries), err)
+	}
+	var bash Entry
+	for _, e := range entries {
+		if e.Name == "Bash" {
+			bash = e
+		}
+	}
+	if bash.Name == "" {
+		t.Fatal("Bash not in catalog")
+	}
+	lib := t.TempDir()
+	if err := c.Install(ctx, bash, lib, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(lib, "Bash.docset", "Contents", "Info.plist")); err != nil {
+		t.Fatal(err)
+	}
+}

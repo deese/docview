@@ -1,0 +1,4 @@
+src/build/bin
+node_modules
+src/frontend/dist
+dist

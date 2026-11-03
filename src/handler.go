@@ -1,0 +1,113 @@
+package main
+
+import (
+	"bytes"
+	"embed"
+	"errors"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+
+	"docview/internal/docset"
+)
+
+//go:embed reader/reader.css reader/reader.js
+var readerAssets embed.FS
+
+const (
+	docPrefix    = "/d/"
+	readerPrefix = "/_dv/"
+	injectedTags = `<link rel="stylesheet" href="/_dv/reader.css"><script src="/_dv/reader.js"></script>`
+)
+
+// docHandler serves documentation pages from the loaded docsets and the
+// reader assets injected into them.
+type docHandler struct{ app *App }
+
+func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case strings.HasPrefix(r.URL.Path, readerPrefix):
+		h.serveReaderAsset(w, r)
+	case strings.HasPrefix(r.URL.Path, docPrefix):
+		h.serveDoc(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (h docHandler) serveReaderAsset(w http.ResponseWriter, r *http.Request) {
+	name := path.Base(r.URL.Path)
+	if name != "reader.css" && name != "reader.js" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := readerAssets.ReadFile("reader/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+	_, _ = w.Write(data)
+}
+
+func (h docHandler) serveDoc(w http.ResponseWriter, r *http.Request) {
+	id, rel, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, docPrefix), "/")
+	if !ok || rel == "" {
+		http.NotFound(w, r)
+		return
+	}
+	ds := h.app.docset(id)
+	if ds == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := ds.Read(rel)
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, docset.ErrNotReady):
+			status = http.StatusServiceUnavailable
+		case errors.Is(err, docset.ErrNotFound):
+			status = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+
+	ctype := mime.TypeByExtension(strings.ToLower(path.Ext(rel)))
+	if ctype == "" {
+		ctype = http.DetectContentType(data)
+	}
+	if strings.HasPrefix(ctype, "text/html") {
+		data = injectReader(data)
+		ctype = "text/html; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(data)
+}
+
+// injectReader adds the reader stylesheet and script to an HTML page.
+func injectReader(page []byte) []byte {
+	lower := bytes.ToLower(page)
+	if i := bytes.Index(lower, []byte("</head>")); i >= 0 {
+		return append(page[:i:i], append([]byte(injectedTags), page[i:]...)...)
+	}
+	return append([]byte(injectedTags), page...)
+}
+
+// docURL builds the reader URL for a docset-relative path, keeping the anchor.
+func docURL(id, p string) string {
+	page, anchor, hasAnchor := strings.Cut(p, "#")
+	segments := strings.Split(page, "/")
+	for i, s := range segments {
+		segments[i] = url.PathEscape(s)
+	}
+	u := docPrefix + id + "/" + strings.Join(segments, "/")
+	if hasAnchor {
+		u += "#" + anchor
+	}
+	return u
+}
