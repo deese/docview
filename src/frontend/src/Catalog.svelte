@@ -1,10 +1,21 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Catalog, Install } from '../wailsjs/go/main/App.js'
+  import { Catalog, Install, Uninstall, Update } from '../wailsjs/go/main/App.js'
   import { EventsOn } from '../wailsjs/runtime/runtime.js'
   import type { main } from '../wailsjs/go/models'
 
-  let { onclose, oninstalled }: { onclose: () => void; oninstalled: () => void } = $props()
+  let { docsets, onclose, oninstalled, onupdated, onremoved }: {
+    docsets: main.DocsetInfo[]
+    onclose: () => void
+    oninstalled: () => void
+    onupdated: (id: string) => void
+    onremoved: (id: string) => void
+  } = $props()
+
+  let view = $state<'catalog' | 'installed'>('catalog')
+  // Docset whose uninstall button was clicked once and awaits confirmation.
+  let confirming = $state<string | null>(null)
+  let removing = $state<string | null>(null)
 
   const MAX_ROWS = 200
 
@@ -15,7 +26,7 @@
   // Per-docset install state, keyed by catalog name.
   let progress = $state<Record<string, { done: number; total: number }>>({})
   let errors = $state<Record<string, string>>({})
-  let filterInput: HTMLInputElement
+  let filterInput = $state<HTMLInputElement>()
 
   const needle = $derived(filter.trim().toLowerCase())
   const matches = $derived(
@@ -54,6 +65,43 @@
     }
   }
 
+  async function update(item: main.CatalogItem) {
+    delete errors[item.name]
+    progress[item.name] = { done: 0, total: item.size }
+    try {
+      await Update(item.name)
+      item.installedVersion = item.version
+      item.updatable = false
+      onupdated(item.id)
+    } catch (e) {
+      errors[item.name] = String(e)
+    } finally {
+      delete progress[item.name]
+    }
+  }
+
+  // Two clicks: the first arms the button, the second deletes.
+  async function uninstall(d: main.DocsetInfo) {
+    if (confirming !== d.id) {
+      confirming = d.id
+      return
+    }
+    confirming = null
+    removing = d.id
+    delete errors[d.id]
+    try {
+      await Uninstall(d.id)
+      for (const i of items) {
+        if (i.id === d.id) Object.assign(i, { installed: false, updatable: false, installedVersion: '' })
+      }
+      onremoved(d.id)
+    } catch (e) {
+      errors[d.id] = String(e)
+    } finally {
+      removing = null
+    }
+  }
+
   const percent = (name: string) => {
     const p = progress[name]
     return p && p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : null
@@ -74,10 +122,36 @@
   <div class="dialog" role="dialog" aria-modal="true" aria-label="Instalar docsets" tabindex="-1"
        onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
     <header>
-      <h2>Instalar docsets</h2>
+      <h2>Docsets</h2>
       <button class="close" aria-label="Cerrar" onclick={onclose}>&#10005;</button>
     </header>
 
+    <div class="views" role="tablist">
+      <button role="tab" aria-selected={view === 'catalog'} class:on={view === 'catalog'} onclick={() => (view = 'catalog')}>Catálogo</button>
+      <button role="tab" aria-selected={view === 'installed'} class:on={view === 'installed'} onclick={() => (view = 'installed')}>Instalados ({docsets.length})</button>
+    </div>
+
+    {#if view === 'installed'}
+      <ul>
+        {#each docsets as d (d.id)}
+          <li>
+            <div class="info">
+              <span class="title">{d.title}</span>
+              <span class="meta">{d.version || 'versión desconocida'} · {d.entries.toLocaleString('es-ES')} símbolos{d.removable ? '' : ' · gestionado por Zeal'}</span>
+              {#if errors[d.id]}<span class="rowerr">{errors[d.id]}</span>{/if}
+            </div>
+            {#if d.removable}
+              <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id}
+                      onclick={() => uninstall(d)} onblur={() => confirming === d.id && (confirming = null)}>
+                {removing === d.id ? 'Borrando…' : confirming === d.id ? '¿Seguro?' : 'Desinstalar'}
+              </button>
+            {/if}
+          </li>
+        {:else}
+          <li class="none">No hay docsets instalados</li>
+        {/each}
+      </ul>
+    {:else}
     <input id="catalog-filter" bind:this={filterInput} bind:value={filter} placeholder="Filtrar por nombre, p. ej. go, terraform, python"
            aria-label="Filtrar docsets" autocomplete="off" spellcheck="false" />
 
@@ -107,7 +181,12 @@
               {/if}
               {#if errors[item.name]}<span class="rowerr">{errors[item.name]}</span>{/if}
             </div>
-            {#if item.installed}
+            {#if item.updatable}
+              <button class="install" disabled={!!progress[item.name]} onclick={() => update(item)}
+                      title={`Instalado: ${item.installedVersion}`}>
+                {progress[item.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : 'Actualizar'}
+              </button>
+            {:else if item.installed}
               <span class="state">Instalado</span>
             {:else}
               <button class="install" disabled={!!progress[item.name]} onclick={() => install(item)}>
@@ -119,6 +198,7 @@
           <li class="none">Ningún docset coincide con «{filter.trim()}»</li>
         {/each}
       </ul>
+    {/if}
     {/if}
   </div>
 </div>
@@ -148,6 +228,12 @@
   button.install, .note button { padding: 5px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 500; min-width: 84px; }
   button.install:hover:not(:disabled), .note button:hover { background: var(--accent); color: var(--win); }
   button.install:disabled { opacity: .7; cursor: progress; }
+  button.install.danger { border-color: var(--line); background: transparent; color: var(--muted); }
+  button.install.danger:hover:not(:disabled), button.install.danger.armed { border-color: #d4493a; background: #d4493a; color: #fff; }
+  .views { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  .views button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; margin-bottom: -1px; color: var(--muted); font-weight: 500; }
+  .views button:hover { color: var(--fg); }
+  .views button.on { color: var(--accent); border-bottom-color: var(--accent); }
   .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 4px; }
   .fill { height: 100%; background: var(--accent); transition: width .15s linear; }
   .fill.indeterminate { width: 35%; animation: slide 1.1s ease-in-out infinite; }

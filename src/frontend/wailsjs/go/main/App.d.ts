@@ -20,3 +20,7 @@ export function Reload():Promise<void>;
 export function Search(arg1:string,arg2:number):Promise<Array<search.Result>>;
 
 export function Types(arg1:string):Promise<Array<main.TypeInfo>>;
+
+export function Uninstall(arg1:string):Promise<void>;
+
+export function Update(arg1:string):Promise<void>;

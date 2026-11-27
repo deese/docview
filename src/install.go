@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"docview/internal/catalog"
 	"docview/internal/docset"
 	"docview/internal/search"
 )
@@ -14,11 +17,16 @@ import (
 // CatalogItem is a docset offered for installation.
 type CatalogItem struct {
 	Name      string   `json:"name"`
+	ID        string   `json:"id"` // the docset ID it gets once installed
 	Title     string   `json:"title"`
 	Version   string   `json:"version"`
 	Size      int64    `json:"size"`
 	Installed bool     `json:"installed"`
 	Keywords  []string `json:"keywords"`
+	// InstalledVersion is the version on disk, when known. Updatable is set
+	// only for copies docview can replace (user library, version recorded).
+	InstalledVersion string `json:"installedVersion"`
+	Updatable        bool   `json:"updatable"`
 }
 
 // context returns the Wails context once running, or a background one in tests.
@@ -42,11 +50,17 @@ func (a *App) Catalog() ([]CatalogItem, error) {
 	defer a.mu.RUnlock()
 	items := make([]CatalogItem, 0, len(entries))
 	for _, e := range entries {
-		_, installed := a.byID[docset.Slug(e.Name)]
-		items = append(items, CatalogItem{
-			Name: e.Name, Title: e.Title, Version: e.Latest(), Size: e.Size,
+		id := docset.Slug(e.Name)
+		d, installed := a.byID[id]
+		item := CatalogItem{
+			Name: e.Name, ID: id, Title: e.Title, Version: e.Latest(), Size: e.Size,
 			Installed: installed, Keywords: e.Extra.Keywords,
-		})
+		}
+		if installed {
+			item.InstalledVersion = d.Version
+			item.Updatable = a.removable(d) && d.Version != "" && e.Latest() != "" && d.Version != e.Latest()
+		}
+		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool { return strings.ToLower(items[i].Title) < strings.ToLower(items[j].Title) })
 	return items, nil
@@ -61,24 +75,13 @@ func (a *App) Install(name string) error {
 	}
 	defer a.installing.Delete(name)
 
-	entries, err := a.catalog.List(a.context())
+	entry, err := a.catalogEntry(name)
 	if err != nil {
-		return fmt.Errorf("load catalog: %w", err)
-	}
-	idx := -1
-	for i, e := range entries {
-		if e.Name == name {
-			idx = i
-		}
-	}
-	if idx < 0 {
-		return fmt.Errorf("%q is not in the catalog", name)
+		return err
 	}
 
 	lib := a.dirs[0] // the user library; the Zeal folder is read-only for us
-	err = a.catalog.Install(a.context(), entries[idx], lib, func(done, total int64) {
-		a.emit("install:progress", map[string]any{"name": name, "done": done, "total": total})
-	})
+	err = a.catalog.Install(a.context(), entry, lib, a.installProgress(name))
 	if err != nil {
 		return err
 	}
@@ -90,6 +93,117 @@ func (a *App) Install(name string) error {
 	a.addDocset(d)
 	go a.prepare(d) // pack in the background if it is tarix-packed
 	return nil
+}
+
+// catalogEntry finds a docset in the catalog by name.
+func (a *App) catalogEntry(name string) (catalog.Entry, error) {
+	entries, err := a.catalog.List(a.context())
+	if err != nil {
+		return catalog.Entry{}, fmt.Errorf("load catalog: %w", err)
+	}
+	for _, e := range entries {
+		if e.Name == name {
+			return e, nil
+		}
+	}
+	return catalog.Entry{}, fmt.Errorf("%q is not in the catalog", name)
+}
+
+// installProgress returns a callback that emits "install:progress" events.
+func (a *App) installProgress(name string) func(done, total int64) {
+	return func(done, total int64) {
+		a.emit("install:progress", map[string]any{"name": name, "done": done, "total": total})
+	}
+}
+
+// Update replaces an installed docset with the latest catalog version. The old
+// copy keeps working until the new one is fully downloaded.
+func (a *App) Update(name string) error {
+	a.ensureLoaded()
+	if _, busy := a.installing.LoadOrStore(name, true); busy {
+		return fmt.Errorf("%s is already being installed", name)
+	}
+	defer a.installing.Delete(name)
+
+	entry, err := a.catalogEntry(name)
+	if err != nil {
+		return err
+	}
+	d := a.docset(docset.Slug(name))
+	if d == nil {
+		return fmt.Errorf("%s is not installed", name)
+	}
+	if !a.removable(d) {
+		return fmt.Errorf("%s is managed by Zeal; update it there", name)
+	}
+
+	// The pack lock keeps a background packing run from writing into the cache
+	// while the old copy is swapped out. It is taken only for the swap.
+	lock := a.packLock(d.ID)
+	locked := false
+	defer func() {
+		if locked {
+			lock.Unlock()
+		}
+	}()
+	err = a.catalog.Update(a.context(), entry, a.dirs[0], a.installProgress(name), func() error {
+		lock.Lock()
+		locked = true
+		d.Close()
+		return nil
+	})
+	if err != nil {
+		if locked { // the old folder was restored; reopen it
+			if old, loadErr := docset.Load(d.Dir); loadErr == nil {
+				a.addDocset(old)
+			}
+		}
+		return err
+	}
+
+	_ = os.RemoveAll(filepath.Join(a.cacheDir, d.ID)) // packed copy of the old version
+	fresh, err := docset.Load(d.Dir)
+	if err != nil {
+		return fmt.Errorf("updated %s but could not open it: %w", name, err)
+	}
+	a.addDocset(fresh)
+	go a.prepare(fresh)
+	return nil
+}
+
+// Uninstall removes a docset from the user library, together with its packed
+// cache. Docsets that live in the Zeal folder cannot be removed.
+func (a *App) Uninstall(id string) error {
+	d := a.docset(id)
+	if d == nil {
+		return fmt.Errorf("unknown docset %q", id)
+	}
+	if !a.removable(d) {
+		return fmt.Errorf("%s is managed by Zeal; remove it there", d.Title)
+	}
+
+	lock := a.packLock(id) // wait for a running pack before deleting its output
+	lock.Lock()
+	defer lock.Unlock()
+
+	a.dropDocset(id)
+	if err := os.RemoveAll(d.Dir); err != nil {
+		return fmt.Errorf("%s was unloaded but its files could not be deleted: %w", d.Title, err)
+	}
+	_ = os.RemoveAll(filepath.Join(a.cacheDir, id))
+	return nil
+}
+
+// dropDocset closes a docset and removes it from the list and the index.
+func (a *App) dropDocset(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if d := a.byID[id]; d != nil {
+		d.Close()
+	}
+	delete(a.byID, id)
+	a.docsets = slices.DeleteFunc(a.docsets, func(d *docset.Docset) bool { return d.ID == id })
+	a.index = search.NewIndex(a.docsets)
 }
 
 // addDocset registers d and rebuilds the search index. Unlike Reload it leaves

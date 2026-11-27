@@ -28,6 +28,9 @@ type DocsetInfo struct {
 	Keywords []string `json:"keywords"`
 	Landing  string   `json:"landing"`
 	HasIcon  bool     `json:"hasIcon"`
+	Version  string   `json:"version"`
+	// Removable is true for docsets in the user library; the Zeal folder is read-only.
+	Removable bool `json:"removable"`
 }
 
 // App is the object bound to the frontend.
@@ -97,6 +100,12 @@ func (a *App) docset(id string) *docset.Docset {
 	return a.byID[id]
 }
 
+// removable reports whether d lives in the user library, the only folder
+// docview may modify.
+func (a *App) removable(d *docset.Docset) bool {
+	return len(a.dirs) > 0 && filepath.Clean(filepath.Dir(d.Dir)) == filepath.Clean(a.dirs[0])
+}
+
 // Reload rescans the library folders and rebuilds the search index.
 func (a *App) Reload() error {
 	a.loadMu.Lock()
@@ -136,6 +145,7 @@ func (a *App) Docsets() []DocsetInfo {
 		out = append(out, DocsetInfo{
 			ID: d.ID, Title: d.Title, Entries: len(d.Entries), Ready: d.Ready(),
 			Keywords: d.Keywords, Landing: d.IndexPath, HasIcon: d.Icon != "",
+			Version: d.Version, Removable: a.removable(d),
 		})
 	}
 	return out
@@ -218,8 +228,7 @@ func (a *App) prepare(d *docset.Docset) error {
 	if d.Ready() {
 		return nil
 	}
-	lock, _ := a.packLocks.LoadOrStore(d.ID, &sync.Mutex{})
-	mu := lock.(*sync.Mutex)
+	mu := a.packLock(d.ID)
 	mu.Lock()
 	defer mu.Unlock()
 	if d.Ready() { // another caller finished while we waited
@@ -232,6 +241,12 @@ func (a *App) prepare(d *docset.Docset) error {
 	})
 	a.emit("pack:done", map[string]any{"id": d.ID, "ok": err == nil})
 	return err
+}
+
+// packLock returns the mutex that serializes packing and removal of one docset.
+func (a *App) packLock(id string) *sync.Mutex {
+	lock, _ := a.packLocks.LoadOrStore(id, &sync.Mutex{})
+	return lock.(*sync.Mutex)
 }
 
 // prepareAll packs every docset that is not ready, one at a time.

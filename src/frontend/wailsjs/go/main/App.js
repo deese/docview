@@ -37,3 +37,11 @@ export function Search(arg1, arg2) {
 export function Types(arg1) {
   return window['go']['main']['App']['Types'](arg1);
 }
+
+export function Uninstall(arg1) {
+  return window['go']['main']['App']['Uninstall'](arg1);
+}
+
+export function Update(arg1) {
+  return window['go']['main']['App']['Update'](arg1);
+}

@@ -146,15 +146,8 @@ func (c *Client) Install(ctx context.Context, e Entry, libDir string, progress f
 	if _, err := os.Stat(final); err == nil {
 		return fmt.Errorf("%s is already installed", e.Name)
 	}
-	partial := final + ".partial"
-	if err := os.RemoveAll(partial); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(partial, 0o755); err != nil {
-		return err
-	}
-	if err := c.download(ctx, e, partial, progress); err != nil {
-		_ = os.RemoveAll(partial)
+	partial, err := c.stage(ctx, e, final, progress)
+	if err != nil {
 		return err
 	}
 	if err := os.Rename(partial, final); err != nil {
@@ -162,6 +155,63 @@ func (c *Client) Install(ctx context.Context, e Entry, libDir string, progress f
 		return err
 	}
 	return nil
+}
+
+// Update replaces the installed copy of e in libDir with the latest version.
+// The old docset is left untouched until the new one has downloaded and
+// verified; beforeSwap (may be nil) then runs so the caller can release open
+// files, and the old folder is restored if the swap fails.
+func (c *Client) Update(ctx context.Context, e Entry, libDir string, progress func(done, total int64), beforeSwap func() error) error {
+	if !validName.MatchString(e.Name) {
+		return fmt.Errorf("invalid docset name %q", e.Name)
+	}
+	final := filepath.Join(libDir, e.Name+".docset")
+	if _, err := os.Stat(final); err != nil {
+		return fmt.Errorf("%s is not installed", e.Name)
+	}
+	partial, err := c.stage(ctx, e, final, progress)
+	if err != nil {
+		return err
+	}
+	if beforeSwap != nil {
+		if err := beforeSwap(); err != nil {
+			_ = os.RemoveAll(partial)
+			return err
+		}
+	}
+	old := final + ".old"
+	if err := os.RemoveAll(old); err != nil {
+		_ = os.RemoveAll(partial)
+		return err
+	}
+	if err := os.Rename(final, old); err != nil {
+		_ = os.RemoveAll(partial)
+		return err
+	}
+	if err := os.Rename(partial, final); err != nil {
+		_ = os.Rename(old, final) // put the previous version back
+		_ = os.RemoveAll(partial)
+		return err
+	}
+	_ = os.RemoveAll(old) // best effort: a leftover ".old" folder is never loaded
+	return nil
+}
+
+// stage downloads e into "<final>.partial" and returns that path. On failure
+// nothing is left behind.
+func (c *Client) stage(ctx context.Context, e Entry, final string, progress func(done, total int64)) (string, error) {
+	partial := final + ".partial"
+	if err := os.RemoveAll(partial); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(partial, 0o755); err != nil {
+		return "", err
+	}
+	if err := c.download(ctx, e, partial, progress); err != nil {
+		_ = os.RemoveAll(partial)
+		return "", err
+	}
+	return partial, nil
 }
 
 func (c *Client) download(ctx context.Context, e Entry, dest string, progress func(done, total int64)) error {

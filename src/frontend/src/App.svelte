@@ -121,6 +121,40 @@
     } // otherwise the search effect applies both when its results arrive
   }
 
+  // --- docset lifecycle (update, uninstall) ---------------------------------
+
+  async function refreshDocsets() {
+    docsets = (await Docsets()) ?? []
+  }
+
+  // Symbols and types may differ after an update, and are gone after a removal.
+  function forgetDocsetCaches(id: string) {
+    const nextTypes = { ...typesCache }
+    delete nextTypes[id]
+    typesCache = nextTypes
+    entriesCache = Object.fromEntries(Object.entries(entriesCache).filter(([key]) => !key.startsWith(`${id}\u0000`)))
+  }
+
+  async function handleDocsetUpdated(id: string) {
+    forgetDocsetCaches(id)
+    if (scope === id) {
+      openTypes = {}
+      await loadTypes(id)
+    }
+    await refreshDocsets()
+  }
+
+  async function handleDocsetRemoved(id: string) {
+    for (const t of tabs.filter((t) => t.docset === id)) closeTab(t.id)
+    forgetDocsetCaches(id)
+    await tick() // closeTab may restore a navigator that still points at this docset
+    if (scope === id) {
+      scope = null
+      openTypes = {}
+    }
+    await refreshDocsets()
+  }
+
   // --- theme -------------------------------------------------------------
 
   function applyTheme(dark: boolean) {
@@ -359,7 +393,8 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#if showCatalog}
-  <Catalog onclose={() => (showCatalog = false)} oninstalled={async () => (docsets = (await Docsets()) ?? [])} />
+  <Catalog {docsets} onclose={() => (showCatalog = false)} oninstalled={refreshDocsets}
+           onupdated={handleDocsetUpdated} onremoved={handleDocsetRemoved} />
 {/if}
 
 <div class="window">

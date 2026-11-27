@@ -2,11 +2,14 @@ export namespace main {
 	
 	export class CatalogItem {
 	    name: string;
+	    id: string;
 	    title: string;
 	    version: string;
 	    size: number;
 	    installed: boolean;
 	    keywords: string[];
+	    installedVersion: string;
+	    updatable: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new CatalogItem(source);
@@ -15,11 +18,14 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
+	        this.id = source["id"];
 	        this.title = source["title"];
 	        this.version = source["version"];
 	        this.size = source["size"];
 	        this.installed = source["installed"];
 	        this.keywords = source["keywords"];
+	        this.installedVersion = source["installedVersion"];
+	        this.updatable = source["updatable"];
 	    }
 	}
 	export class DocsetInfo {
@@ -30,6 +36,8 @@ export namespace main {
 	    keywords: string[];
 	    landing: string;
 	    hasIcon: boolean;
+	    version: string;
+	    removable: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DocsetInfo(source);
@@ -44,6 +52,8 @@ export namespace main {
 	        this.keywords = source["keywords"];
 	        this.landing = source["landing"];
 	        this.hasIcon = source["hasIcon"];
+	        this.version = source["version"];
+	        this.removable = source["removable"];
 	    }
 	}
 	export class TypeInfo {
