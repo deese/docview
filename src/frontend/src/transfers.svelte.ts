@@ -1,13 +1,13 @@
 // Downloads in flight (installs and updates). This state lives outside the
 // catalog dialog on purpose: the backend keeps downloading when the dialog is
 // closed, so the progress must survive it and stay visible elsewhere.
-import { Install, Update } from '../bindings/docview/app'
+import { Install, InstallFromURL, Update, UpdateFromSource } from '../bindings/docview/app'
 import { onEvent } from './events'
-import type { CatalogItem } from '../bindings/docview/models'
+import type { CatalogItem, DocsetInfo } from '../bindings/docview/models'
 
 export type Transfer = { title: string; kind: 'install' | 'update'; done: number; total: number }
 
-// Keyed by catalog name. Mutate these objects, never reassign them.
+// Keyed by catalog name, or by URL for docsets that come from one. Mutate these objects, never reassign them.
 export const transfers = $state<Record<string, Transfer>>({})
 export const transferErrors = $state<Record<string, string>>({})
 // Incremented whenever a transfer ends, so open views know to reload.
@@ -25,13 +25,15 @@ export function listenTransfers(): () => void {
 
 async function run(
   kind: Transfer['kind'],
-  item: CatalogItem,
-  call: () => Promise<void>,
+  key: string,
+  title: string,
+  size: number,
+  call: () => Promise<unknown>,
   onDone: () => void | Promise<void>,
 ) {
-  if (transfers[item.name]) return
-  delete transferErrors[item.name]
-  transfers[item.name] = { title: item.title, kind, done: 0, total: item.size }
+  if (transfers[key]) return
+  delete transferErrors[key]
+  transfers[key] = { title, kind, done: 0, total: size }
   try {
     await call()
     try {
@@ -40,18 +42,35 @@ async function run(
       // The download itself succeeded; a failed refresh must not read as an install error.
     }
   } catch (e) {
-    transferErrors[item.name] = String(e)
+    transferErrors[key] = String(e)
   } finally {
-    delete transfers[item.name]
+    delete transfers[key]
     finished.count++
   }
 }
 
 export const runInstall = (item: CatalogItem, onDone: () => void | Promise<void>) =>
-  run('install', item, () => Install(item.name), onDone)
+  run('install', item.name, item.title, item.size, () => Install(item.name), onDone)
 
 export const runUpdate = (item: CatalogItem, onDone: () => void | Promise<void>) =>
-  run('update', item, () => Update(item.name), onDone)
+  run('update', item.name, item.title, item.size, () => Update(item.name), onDone)
+
+// The size is unknown until the download starts; the backend reports it then.
+export const runInstallURL = (url: string, onDone: () => void | Promise<void>) =>
+  run('install', url, nameInURL(url), 0, () => InstallFromURL(url), onDone)
+
+export const runUpdateSource = (d: DocsetInfo, onDone: () => void | Promise<void>) =>
+  run('update', d.source, d.title, 0, () => UpdateFromSource(d.id), onDone)
+
+// What to call a download in the status bar before the docset's own name is known.
+export function nameInURL(url: string): string {
+  try {
+    const u = new URL(url)
+    return decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? '') || u.hostname
+  } catch {
+    return url
+  }
+}
 
 // Percentage of one transfer, or null while the total size is unknown.
 export function percent(name: string): number | null {

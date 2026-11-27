@@ -238,6 +238,13 @@ func (c *Client) Update(ctx context.Context, e Entry, libDir string, progress fu
 	if err != nil {
 		return err
 	}
+	return swap(final, partial, beforeSwap)
+}
+
+// swap replaces the folder final with the staged folder partial. beforeSwap (may
+// be nil) runs first so the caller can release open files; the old folder is
+// restored if the swap fails. partial is gone afterwards, whatever the outcome.
+func swap(final, partial string, beforeSwap func() error) error {
 	if beforeSwap != nil {
 		if err := beforeSwap(); err != nil {
 			_ = os.RemoveAll(partial)
@@ -295,7 +302,7 @@ func (c *Client) download(ctx context.Context, e Entry, dest string, progress fu
 	}
 
 	body := &countingReader{r: resp.Body, total: resp.ContentLength, progress: progress}
-	if err := extract(body, dest); err != nil {
+	if _, err := extract(body, dest); err != nil {
 		return fmt.Errorf("unpack %s: %w", e.Name, err)
 	}
 	if _, err := os.Stat(filepath.Join(dest, "Contents", "Info.plist")); err != nil {
@@ -366,38 +373,44 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 // extract unpacks a gzip'd tar into dest, dropping the archive's top-level
-// "<Name>.docset" folder. Writes go through os.Root, which rejects any path
-// that would escape dest.
-func extract(r io.Reader, dest string) error {
+// "<Name>.docset" folder, whose name it returns. Writes go through os.Root,
+// which rejects any path that would escape dest.
+func extract(r io.Reader, dest string) (string, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer zr.Close()
 
 	root, err := os.OpenRoot(dest)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer root.Close()
 
 	tr := tar.NewReader(zr)
 	var written int64
+	var top string
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			// Drain so gzip verifies its trailing checksum.
 			_, err := io.Copy(io.Discard, zr)
-			return err
+			return top, err
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 		clean := path.Clean(strings.TrimPrefix(h.Name, "./"))
 		if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-			return fmt.Errorf("unsafe path in archive: %q", h.Name)
+			return "", fmt.Errorf("unsafe path in archive: %q", h.Name)
 		}
-		_, rel, ok := strings.Cut(clean, "/")
+		first, rel, ok := strings.Cut(clean, "/")
+		if top == "" {
+			top = first
+		} else if first != top {
+			return "", fmt.Errorf("the archive has more than one top-level folder (%q and %q)", top, first)
+		}
 		if !ok || rel == "" {
 			continue // the top-level folder itself
 		}
@@ -405,27 +418,27 @@ func extract(r io.Reader, dest string) error {
 		switch h.Typeflag {
 		case tar.TypeDir:
 			if err := root.MkdirAll(rel, 0o755); err != nil {
-				return err
+				return "", err
 			}
 		case tar.TypeReg:
 			if dir := path.Dir(rel); dir != "." {
 				if err := root.MkdirAll(dir, 0o755); err != nil {
-					return err
+					return "", err
 				}
 			}
 			out, err := root.Create(rel)
 			if err != nil {
-				return err
+				return "", err
 			}
 			n, copyErr := io.Copy(out, io.LimitReader(tr, maxExtracted-written+1))
 			if closeErr := out.Close(); copyErr == nil {
 				copyErr = closeErr
 			}
 			if copyErr != nil {
-				return copyErr
+				return "", copyErr
 			}
 			if written += n; written > maxExtracted {
-				return fmt.Errorf("archive exceeds %d bytes unpacked", int64(maxExtracted))
+				return "", fmt.Errorf("archive exceeds %d bytes unpacked", int64(maxExtracted))
 			}
 		}
 		// Symlinks, devices and pax headers are skipped on purpose.
