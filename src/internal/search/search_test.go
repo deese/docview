@@ -65,3 +65,38 @@ func TestPerformance(t *testing.T) {
 	}
 	t.Logf("4 queries over %d entries: %s", ix.Len(), time.Since(start))
 }
+
+func TestTypeFilter(t *testing.T) {
+	d := &docset.Docset{ID: "py", Name: "Python", Title: "Python 3", Keywords: []string{"python", "py"}}
+	d.Entries = []docset.Entry{
+		{Name: "Session", Type: "Class", Path: "a.html"},
+		{Name: "Session.close", Type: "Method", Path: "b.html"},
+		{Name: "session_helper", Type: "Function", Path: "c.html"},
+	}
+	ix := NewIndex([]*docset.Docset{d})
+
+	names := func(rs []Result) []string {
+		out := []string{}
+		for _, r := range rs {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+	for _, q := range []string{"py:class:session", "class:session", "Class:Session", "py: class: session"} {
+		if got := ix.Search(q, 10); len(got) != 1 || got[0].Name != "Session" {
+			t.Fatalf("%q: want only the Session class, got %v", q, names(got))
+		}
+	}
+	// Dash's short identifiers resolve through NormalizeType.
+	if got := ix.Search("func:session", 10); len(got) != 1 || got[0].Name != "session_helper" {
+		t.Fatalf("alias filter: got %v", names(got))
+	}
+	// An unknown type is not a filter: the whole query is searched literally.
+	if got := ix.Search("nosuchtype:session", 10); len(got) != 0 {
+		t.Fatalf("unknown type must be literal: %v", names(got))
+	}
+	// A bare filter with nothing to match returns nothing, not everything.
+	if got := ix.Search("class:", 10); len(got) != 0 {
+		t.Fatalf("empty pattern after filter: %v", names(got))
+	}
+}

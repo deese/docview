@@ -43,14 +43,17 @@ type item struct {
 type Index struct {
 	docsets []*docset.Docset
 	items   []item
+	types   []map[string]bool // distinct entry types of each docset, for "type:" filters
 }
 
 // NewIndex builds an index over the entries of the given docsets.
 func NewIndex(docsets []*docset.Docset) *Index {
-	ix := &Index{docsets: docsets}
+	ix := &Index{docsets: docsets, types: make([]map[string]bool, len(docsets))}
 	for di, d := range docsets {
+		ix.types[di] = map[string]bool{}
 		for ei, e := range d.Entries {
 			ix.items = append(ix.items, item{lower: strings.ToLower(e.Name), name: e.Name, ds: di, entry: ei})
+			ix.types[di][e.Type] = true
 		}
 	}
 	return ix
@@ -60,7 +63,10 @@ func NewIndex(docsets []*docset.Docset) *Index {
 func (ix *Index) Len() int { return len(ix.items) }
 
 // Search returns up to limit results for query. A leading "prefix:" restricts
-// the search to docsets whose keywords start with prefix.
+// the search to docsets whose keywords start with prefix. A following "type:"
+// keeps only symbols of that type, so "py:class:Session" and "class:Session"
+// both work. A prefix that names neither a docset nor a type is searched
+// literally, which keeps queries like "std::vec" working.
 func (ix *Index) Search(query string, limit int) []Result {
 	query = strings.TrimSpace(query)
 	var scope map[int]bool
@@ -78,6 +84,14 @@ func (ix *Index) Search(query string, limit int) []Result {
 		}
 	}
 
+	var types map[string]bool
+	if name, rest, ok := strings.Cut(query, ":"); ok && name != "" && !strings.ContainsAny(name, " .") {
+		if found := ix.typesNamed(name, scope); len(found) > 0 {
+			types = found
+			query = strings.TrimSpace(rest)
+		}
+	}
+
 	pattern := strings.ToLower(strings.ReplaceAll(query, " ", ""))
 	if pattern == "" {
 		return nil
@@ -86,7 +100,7 @@ func (ix *Index) Search(query string, limit int) []Result {
 		pattern = pattern[:maxPatternLen]
 	}
 
-	top := ix.rank(pattern, scope, limit)
+	top := ix.rank(pattern, scope, types, limit)
 
 	out := make([]Result, 0, len(top))
 	for _, t := range top {
@@ -96,6 +110,25 @@ func (ix *Index) Search(query string, limit int) []Result {
 		out = append(out, Result{DocsetID: d.ID, Docset: d.Title, Name: e.Name, Type: e.Type, Path: e.Path, Score: t.score})
 	}
 	return out
+}
+
+// typesNamed returns the entry types, within the scoped docsets (all when scope
+// is nil), that a "type:" filter called name selects. Aliases such as "func"
+// match "Function"; the comparison ignores case.
+func (ix *Index) typesNamed(name string, scope map[int]bool) map[string]bool {
+	want := docset.NormalizeType(name)
+	found := map[string]bool{}
+	for di, set := range ix.types {
+		if scope != nil && !scope[di] {
+			continue
+		}
+		for typ := range set {
+			if strings.EqualFold(typ, want) {
+				found[typ] = true
+			}
+		}
+	}
+	return found
 }
 
 type scored struct {
@@ -108,7 +141,7 @@ const minParallel = 20000
 
 // rank scores every item, sharding the index across CPU cores, and returns the
 // best limit candidates.
-func (ix *Index) rank(pattern string, scope map[int]bool, limit int) []scored {
+func (ix *Index) rank(pattern string, scope map[int]bool, types map[string]bool, limit int) []scored {
 	workers := runtime.GOMAXPROCS(0)
 	if len(ix.items) < minParallel {
 		workers = 1
@@ -127,6 +160,9 @@ func (ix *Index) rank(pattern string, scope map[int]bool, limit int) []scored {
 			for i := lo; i < hi; i++ {
 				it := &ix.items[i]
 				if scope != nil && !scope[it.ds] {
+					continue
+				}
+				if types != nil && !types[ix.docsets[it.ds].Entries[it.entry].Type] {
 					continue
 				}
 				if s, ok := buf.score(pattern, it.lower, it.name); ok {
