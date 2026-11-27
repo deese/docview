@@ -148,6 +148,9 @@ func (a *App) Settings() settings.Settings {
 // SaveSettings stores new preferences. They are written to disk before they
 // take effect, so a failed save leaves the previous ones in place.
 func (a *App) SaveSettings(s settings.Settings) error {
+	if err := s.Normalize(); err != nil {
+		return fmt.Errorf("invalid settings: %w", err)
+	}
 	a.setMu.Lock()
 	defer a.setMu.Unlock()
 	if err := settings.Save(a.settingsPath, s); err != nil {

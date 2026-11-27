@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DocsetInfo } from '../bindings/docview/models'
   import DocsetsTab from './DocsetsTab.svelte'
+  import FontsTab from './FontsTab.svelte'
   import GeneralTab from './GeneralTab.svelte'
   import type { SettingsTab } from './settings.svelte'
 
@@ -16,6 +17,7 @@
   const TABS: { id: SettingsTab; label: string }[] = [
     { id: 'docsets', label: 'Docsets' },
     { id: 'general', label: 'General' },
+    { id: 'fonts', label: 'Fuentes' },
   ]
 
   // The dialog opens on the tab that was asked for and the user can move freely afterwards.
@@ -44,6 +46,8 @@
         <DocsetsTab {docsets} {oninstalled} {onupdated} {onremoved} />
       {:else if tab === 'general'}
         <GeneralTab />
+      {:else if tab === 'fonts'}
+        <FontsTab {docsets} />
       {/if}
     </div>
   </div>

@@ -12,6 +12,10 @@ html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
  * through the same range, so their whites are no longer glaring either.
  */
 html[data-dv-theme="dark"] { filter: invert(.93) hue-rotate(180deg); background: #fff; }
+/* Font overrides from Settings (the app sets --dv-font-body and --dv-font-code). */
+html[data-dv-font-code] :is(code, pre, kbd, samp, tt, .highlight) { font-family: var(--dv-font-code) !important; }
+html[data-dv-font-body] :is(body, p, li, dd, dt, td, th, h1, h2, h3, h4, h5, h6, blockquote, caption, figcaption, summary, label) { font-family: var(--dv-font-body) !important; }
+
 html[data-dv-theme="dark"] img,
 html[data-dv-theme="dark"] video,
 html[data-dv-theme="dark"] canvas,

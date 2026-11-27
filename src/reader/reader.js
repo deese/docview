@@ -30,10 +30,39 @@
     if (zoomFromFrame) applyZoom(zoomFromFrame);
   } catch (e) {}
 
+  // Font overrides from Settings. The app has already validated the names
+  // (letters, digits, spaces, dots, underscores, hyphens); the characters that
+  // could end a CSS string or a rule are stripped again here regardless. The
+  // element lists in reader.css are deliberately short: forcing every element
+  // would break icon fonts.
+  function applyFont(slot, name) {
+    var attr = "data-dv-font-" + slot;
+    var clean = String(name || "").replace(/["'\\;{}<>]/g, "");
+    if (!clean) {
+      root.removeAttribute(attr);
+      root.style.removeProperty("--dv-font-" + slot);
+      return;
+    }
+    root.setAttribute(attr, "");
+    root.style.setProperty("--dv-font-" + slot, '"' + clean + '", ' + (slot === "code" ? "monospace" : "sans-serif"));
+  }
+
+  try {
+    var frame = window.frameElement;
+    if (frame) {
+      applyFont("body", frame.getAttribute("data-dv-font-body"));
+      applyFont("code", frame.getAttribute("data-dv-font-code"));
+    }
+  } catch (e) {}
+
   window.addEventListener("message", function (ev) {
     if (!ev.data) return;
     if (ev.data.type === "theme") applyTheme(ev.data.theme);
     else if (ev.data.type === "zoom") applyZoom(ev.data.zoom);
+    else if (ev.data.type === "fonts") {
+      applyFont("body", ev.data.body);
+      applyFont("code", ev.data.code);
+    }
   });
 
   // Ctrl + wheel zooms; the shell turns wheel movement into zoom steps.

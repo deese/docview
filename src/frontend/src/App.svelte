@@ -10,6 +10,7 @@
   import { loadJSON, saveJSON } from './storage'
   import { listenTransfers, percent, transfers } from './transfers.svelte'
   import { loadSettings, prefs, type SettingsTab } from './settings.svelte'
+  import { resolveFonts } from './fonts'
 
   type Bookmark = { docset: string; path: string; title: string }
   type SavedSession = { tabs: Bookmark[]; active: number }
@@ -253,6 +254,23 @@
     for (const t of tabs) pushZoom(t.id)
   })
 
+  // --- font overrides ---------------------------------------------------------
+
+  // Same pattern as the theme: attributes for first paint, a message for pages already loaded.
+  function pushFonts(tabId: number) {
+    const el = frames.get(tabId)
+    if (!el) return
+    const { body, code } = resolveFonts(prefs.current, tabs.find((t) => t.id === tabId)?.docset)
+    el.dataset.dvFontBody = body
+    el.dataset.dvFontCode = code
+    el.contentWindow?.postMessage({ type: 'fonts', body, code }, '*')
+  }
+
+  $effect(() => {
+    void prefs.current
+    for (const t of tabs) pushFonts(t.id)
+  })
+
   // --- history, bookmarks, find in page ------------------------------------
 
   const goHistory = (delta: -1 | 1) => frames.get(activeId)?.contentWindow?.history.go(delta)
@@ -476,9 +494,13 @@
     frames.set(id, node)
     node.dataset.dvTheme = effectiveTheme(tabs.find((t) => t.id === id)?.docset)
     node.dataset.dvZoom = String(zoom)
+    const fonts = resolveFonts(prefs.current, tabs.find((t) => t.id === id)?.docset)
+    node.dataset.dvFontBody = fonts.body
+    node.dataset.dvFontCode = fonts.code
     node.addEventListener('load', () => {
       pushTheme(id)
       pushZoom(id)
+      pushFonts(id)
     })
     return { destroy: () => frames.delete(id) }
   }

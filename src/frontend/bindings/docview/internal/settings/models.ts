@@ -6,6 +6,83 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * FontChoice overrides the fonts of documentation pages. An empty name means
+ * "leave the font the docset asks for".
+ */
+export class FontChoice {
+    /**
+     * running text: paragraphs, lists, tables, headings
+     */
+    "body": string;
+
+    /**
+     * code: <pre>, <code> and friends
+     */
+    "code": string;
+
+    /** Creates a new FontChoice instance. */
+    constructor($$source: Partial<FontChoice> = {}) {
+        if (!("body" in $$source)) {
+            this["body"] = "";
+        }
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FontChoice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FontChoice {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FontChoice($$parsedSource as Partial<FontChoice>);
+    }
+}
+
+/**
+ * Fonts holds the font overrides. A docset's own choice wins over the default,
+ * and the default wins over what the docset's CSS says.
+ */
+export class Fonts {
+    "default": FontChoice;
+
+    /**
+     * keyed by docset ID
+     */
+    "perDocset": { [_ in string]?: FontChoice };
+
+    /** Creates a new Fonts instance. */
+    constructor($$source: Partial<Fonts> = {}) {
+        if (!("default" in $$source)) {
+            this["default"] = (new FontChoice());
+        }
+        if (!("perDocset" in $$source)) {
+            this["perDocset"] = {};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Fonts instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Fonts {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("default" in $$parsedSource) {
+            $$parsedSource["default"] = $$createField0_0($$parsedSource["default"]);
+        }
+        if ("perDocset" in $$parsedSource) {
+            $$parsedSource["perDocset"] = $$createField1_0($$parsedSource["perDocset"]);
+        }
+        return new Fonts($$parsedSource as Partial<Fonts>);
+    }
+}
+
+/**
  * General holds the behavior preferences.
  */
 export class General {
@@ -37,11 +114,15 @@ export class General {
  */
 export class Settings {
     "general": General;
+    "fonts": Fonts;
 
     /** Creates a new Settings instance. */
     constructor($$source: Partial<Settings> = {}) {
         if (!("general" in $$source)) {
             this["general"] = (new General());
+        }
+        if (!("fonts" in $$source)) {
+            this["fonts"] = (new Fonts());
         }
 
         Object.assign(this, $$source);
@@ -51,14 +132,21 @@ export class Settings {
      * Creates a new Settings instance from a string or object.
      */
     static createFrom($$source: any = {}): Settings {
-        const $$createField0_0 = $$createType0;
+        const $$createField0_0 = $$createType2;
+        const $$createField1_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("general" in $$parsedSource) {
             $$parsedSource["general"] = $$createField0_0($$parsedSource["general"]);
+        }
+        if ("fonts" in $$parsedSource) {
+            $$parsedSource["fonts"] = $$createField1_0($$parsedSource["fonts"]);
         }
         return new Settings($$parsedSource as Partial<Settings>);
     }
 }
 
 // Private type creation functions
-const $$createType0 = General.createFrom;
+const $$createType0 = FontChoice.createFrom;
+const $$createType1 = $Create.Map($Create.Any, $$createType0);
+const $$createType2 = General.createFrom;
+const $$createType3 = Fonts.createFrom;
