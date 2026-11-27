@@ -1,6 +1,5 @@
 /* Injected into every documentation page served by docview. */
 html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
-code, pre, kbd, samp, tt { font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; }
 ::selection { background: rgba(60, 197, 208, .3); }
 
 /*
