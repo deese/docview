@@ -19,6 +19,10 @@ var readerAssets embed.FS
 const (
 	docPrefix  = "/d/"
 	iconPrefix = "/_icon/"
+	// wailsPrefix is where Wails serves its runtime and receives calls to Go.
+	wailsPrefix = "/wails/"
+	// appOrigin is the origin the app's own pages are served from.
+	appOrigin = "http://wails.localhost"
 	// docCSP keeps documentation pages offline: they may run their own scripts
 	// and styles but cannot contact other hosts, load remote scripts, or submit
 	// forms elsewhere. This blocks tracking and exfiltration; it does not stop
@@ -38,6 +42,14 @@ type docHandler struct {
 }
 
 func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Calls from the page into Go arrive as requests under /wails/. The webview
+	// can also show other sites (a link opened in a docview window), and a page
+	// from another origin could otherwise run bound methods with a "simple"
+	// cross-origin POST, which needs no CORS preflight.
+	if strings.HasPrefix(r.URL.Path, wailsPrefix) && !fromOwnOrigin(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	switch {
 	case strings.HasPrefix(r.URL.Path, readerPrefix):
 		h.serveReaderAsset(w, r)
@@ -50,6 +62,20 @@ func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// fromOwnOrigin reports whether a request came from this app's own pages. The
+// browser sets Sec-Fetch-Site and Origin and a page cannot forge them, so a
+// request from another site is recognized whatever its content. Requests that
+// carry neither (not made by a page) are let through.
+func fromOwnOrigin(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
+	if origin := r.Header.Get("Origin"); origin != "" && origin != appOrigin {
+		return false
+	}
+	return true
 }
 
 // serveIcon serves the icon bundled with a docset, addressed by docset ID.

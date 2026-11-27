@@ -6,6 +6,7 @@
   import type { Result } from '../bindings/docview/internal/search/models'
   import { onEvent } from './events'
   import { typeColors } from './typeColors'
+  import LinkPrompt from './LinkPrompt.svelte'
   import SettingsDialog from './SettingsDialog.svelte'
   import { loadJSON, saveJSON } from './storage'
   import { listenTransfers, percent, transfers } from './transfers.svelte'
@@ -32,6 +33,8 @@
   // Docset the user is waiting on (clicked before it was ready), if any.
   let waitingFor = $state<string | null>(null)
   let error = $state('')
+  // A link to another site waiting for the user to say how to open it (the "ask every time" setting).
+  let pendingLink = $state<string | null>(null)
   let settingsTab = $state<SettingsTab | null>(null) // which tab of the settings dialog is open, if any
   let bookmarks = $state<Bookmark[]>(loadJSON('docview.bookmarks', []))
   // Docsets whose pages are shown with their own colors even in dark mode.
@@ -660,6 +663,7 @@
       else sessionReady = true
       await openQuery(await StartupQuery())
     })
+    const stopAsk = onEvent<string>('external:ask', (url) => (pendingLink = url))
     const stopQuery = onEvent('open:query', (q: string) => openQuery(q))
     const stopTransfers = listenTransfers() // install/update progress, shown even with the dialog closed
     focusSearch()
@@ -670,6 +674,7 @@
       stopProgress()
       stopDone()
       stopQuery()
+      stopAsk()
       stopTransfers()
     }
   })
@@ -691,6 +696,10 @@
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
+
+{#if pendingLink}
+  <LinkPrompt url={pendingLink} onclose={() => (pendingLink = null)} />
+{/if}
 
 {#if settingsTab}
   <SettingsDialog {docsets} initialTab={settingsTab} onclose={() => (settingsTab = null)} oninstalled={refreshDocsets}

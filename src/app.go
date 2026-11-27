@@ -68,6 +68,10 @@ type App struct {
 	setMu        sync.RWMutex
 	settings     settings.Settings
 	settingsPath string
+
+	// What actually opens a link. Tests replace them with fakes.
+	openInBrowser func(url string) error
+	openInWindow  func(url string) error
 }
 
 // NewApp creates the application and locates the docset library folders.
@@ -85,6 +89,8 @@ func NewApp() *App {
 		library = dir
 	}
 	return &App{
+		openInBrowser:  openInDesktopBrowser,
+		openInWindow:   openInDocviewWindow,
 		defaultLibrary: defaultLibrary,
 		settings:       prefs,
 		settingsPath:   settingsPath,
@@ -400,17 +406,6 @@ func (a *App) emit(name string, data any) {
 	if a.ctx != nil {
 		application.Get().Event.Emit(name, data)
 	}
-}
-
-// OpenExternal opens an http(s) URL in the system browser. Documentation pages
-// can call this binding directly, so it allows web URLs only: Wails itself
-// refuses just a few schemes, and anything else would reach the Windows shell.
-func (a *App) OpenExternal(rawURL string) error {
-	target, err := externalURL(rawURL)
-	if err != nil {
-		return err
-	}
-	return application.Get().Browser.OpenURL(target)
 }
 
 // externalURL returns rawURL normalized when it is a plain http(s) link.

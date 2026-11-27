@@ -54,10 +54,23 @@ type Fonts struct {
 	PerDocset map[string]FontChoice `json:"perDocset"` // keyed by docset ID
 }
 
+// What to do with a link to another site, clicked in a documentation page.
+const (
+	LinkAsk     = "ask"     // ask every time
+	LinkBrowser = "browser" // open it in the desktop browser
+	LinkDocview = "docview" // open it in a docview window
+)
+
+// Links holds how links to other sites are opened.
+type Links struct {
+	Mode string `json:"mode"` // LinkAsk, LinkBrowser or LinkDocview
+}
+
 // Settings is everything the Settings dialog edits.
 type Settings struct {
 	General General `json:"general"`
 	Fonts   Fonts   `json:"fonts"`
+	Links   Links   `json:"links"`
 }
 
 // Default returns the settings of a fresh install.
@@ -65,6 +78,7 @@ func Default() Settings {
 	return Settings{
 		General: General{RestoreSession: true},
 		Fonts:   Fonts{PerDocset: map[string]FontChoice{}},
+		Links:   Links{Mode: LinkBrowser}, // what docview always did
 	}
 }
 
@@ -103,6 +117,14 @@ func (s *Settings) Normalize() error {
 			return fmt.Errorf("shortcut %q contains the character %q, which is not allowed", s.General.GlobalShortcut, r)
 		}
 	}
+	switch s.Links.Mode {
+	case "":
+		s.Links.Mode = LinkBrowser
+	case LinkAsk, LinkBrowser, LinkDocview:
+	default:
+		return fmt.Errorf("unknown link behavior %q", s.Links.Mode)
+	}
+
 	s.General.DocsetsDir = strings.TrimSpace(s.General.DocsetsDir)
 	if dir := s.General.DocsetsDir; dir != "" {
 		if !filepath.IsAbs(dir) || strings.ContainsRune(dir, 0) {

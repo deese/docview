@@ -15,7 +15,22 @@
     { id: 'closeToTray', title: 'Cerrar a la bandeja', hint: 'El botón de cerrar oculta la ventana en lugar de salir. Necesita el icono de la bandeja.' },
   ]
 
+  const LINK_MODES: { id: 'ask' | 'browser' | 'docview'; title: string }[] = [
+    { id: 'ask', title: 'Preguntar cada vez' },
+    { id: 'browser', title: 'Abrir en el navegador del sistema' },
+    { id: 'docview', title: 'Abrir en una ventana de docview' },
+  ]
+
   let error = $state('')
+
+  async function setLinkMode(mode: 'ask' | 'browser' | 'docview') {
+    error = ''
+    try {
+      await updateSettings((s) => (s.links.mode = mode))
+    } catch (e) {
+      error = String(e)
+    }
+  }
 
   const flag = (id: Flag) => prefs.current?.general[id] ?? false
 
@@ -167,6 +182,17 @@
     </div>
   </div>
 
+  <fieldset class="links">
+    <legend><strong>Enlaces a otras webs</strong></legend>
+    <small>Qué hacer al pulsar, en una página de documentación, un enlace que lleva fuera de ella.</small>
+    {#each LINK_MODES as m (m.id)}
+      <label class="choice">
+        <input type="radio" name="link-mode" checked={prefs.current?.links.mode === m.id} onchange={() => setLinkMode(m.id)} />
+        {m.title}
+      </label>
+    {/each}
+  </fieldset>
+
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 </div>
 
@@ -190,6 +216,10 @@
   .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
   .buttons .primary { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
   .progress { color: var(--accent); }
+  .links { border: 0; margin: 0; padding: 0 0 0 25px; display: grid; gap: 6px; }
+  .links legend { padding: 0; margin-bottom: 2px; }
+  .choice { display: flex; gap: 8px; align-items: center; }
+  .choice input { accent-color: var(--accent); }
   small { color: var(--muted); font-size: 12px; }
   .err { margin: 0; color: #d4493a; font-size: 12px; user-select: text; }
 </style>

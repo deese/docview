@@ -108,3 +108,62 @@ func TestServeTerraform(t *testing.T) {
 		}
 	}
 }
+
+func TestFromOwnOrigin(t *testing.T) {
+	cases := []struct {
+		name    string
+		headers map[string]string
+		want    bool
+	}{
+		{"the app's own page", map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": appOrigin}, true},
+		{"navigation typed by the user", map[string]string{"Sec-Fetch-Site": "none"}, true},
+		{"no browser headers at all", nil, true},
+		{"another site", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "http://127.0.0.1:8123"}, false},
+		{"a sibling subdomain", map[string]string{"Sec-Fetch-Site": "same-site"}, false},
+		{"foreign origin without fetch metadata", map[string]string{"Origin": "https://evil.example"}, false},
+		{"origin with a different scheme", map[string]string{"Origin": "https://wails.localhost"}, false},
+		{"opaque origin of a sandboxed page", map[string]string{"Origin": "null"}, false},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/wails/runtime", nil)
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
+		if got := fromOwnOrigin(req); got != c.want {
+			t.Errorf("%s: fromOwnOrigin = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// reached records whether the request got past the origin check.
+type reached struct{ hit bool }
+
+func (r *reached) ServeHTTP(http.ResponseWriter, *http.Request) { r.hit = true }
+
+func TestWailsCallsFromOtherSitesAreRefused(t *testing.T) {
+	serve := func(path string, headers map[string]string) (code int, passed bool) {
+		next := &reached{}
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"object":0}`))
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		docHandler{app: &App{}, next: next}.ServeHTTP(rec, req)
+		return rec.Code, next.hit
+	}
+	cross := map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "http://127.0.0.1:8123"}
+	own := map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": appOrigin}
+
+	if code, passed := serve("/wails/runtime", cross); code != http.StatusForbidden || passed {
+		t.Errorf("a cross-site call into Go must be refused: %d, reached=%v", code, passed)
+	}
+	if code, passed := serve("/wails/runtime.js", cross); code != http.StatusForbidden || passed {
+		t.Errorf("another site must not even load the runtime: %d, reached=%v", code, passed)
+	}
+	if _, passed := serve("/wails/runtime", own); !passed {
+		t.Error("the app's own calls must go through")
+	}
+	if _, passed := serve("/index.html", cross); !passed {
+		t.Error("only /wails/ is gated; ordinary assets are not")
+	}
+}

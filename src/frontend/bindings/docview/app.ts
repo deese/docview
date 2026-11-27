@@ -106,12 +106,22 @@ export function Open(id: string, path: string): $CancellablePromise<string> {
 }
 
 /**
- * OpenExternal opens an http(s) URL in the system browser. Documentation pages
- * can call this binding directly, so it allows web URLs only: Wails itself
- * refuses just a few schemes, and anything else would reach the Windows shell.
+ * OpenExternal opens a link to another site the way the user chose in the
+ * settings. Documentation pages can call this binding directly, so it only
+ * accepts http(s) URLs: Wails itself refuses just a few schemes, and anything
+ * else would reach the Windows shell. When the choice is to ask, it tells the
+ * interface to show the question instead of opening anything.
  */
 export function OpenExternal(rawURL: string): $CancellablePromise<void> {
     return $Call.ByID(4238767710, rawURL);
+}
+
+/**
+ * OpenExternalAs opens a link with the handler the user picked in the question
+ * ("browser" or "docview"). With remember set, that choice becomes the setting.
+ */
+export function OpenExternalAs(rawURL: string, handler: string, remember: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1808736538, rawURL, handler, remember);
 }
 
 /**

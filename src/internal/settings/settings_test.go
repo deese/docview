@@ -185,3 +185,25 @@ func TestNormalizeDocsetsDir(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeLinkMode(t *testing.T) {
+	if got := Default().Links.Mode; got != LinkBrowser {
+		t.Fatalf("the default must keep the old behavior (browser), got %q", got)
+	}
+	for _, mode := range []string{LinkAsk, LinkBrowser, LinkDocview} {
+		s := Default()
+		s.Links.Mode = mode
+		if err := s.Normalize(); err != nil || s.Links.Mode != mode {
+			t.Errorf("mode %q must be accepted: %q, %v", mode, s.Links.Mode, err)
+		}
+	}
+	s := Default()
+	s.Links.Mode = ""
+	if err := s.Normalize(); err != nil || s.Links.Mode != LinkBrowser {
+		t.Errorf("an empty mode (older file) becomes browser: %q, %v", s.Links.Mode, err)
+	}
+	s.Links.Mode = "javascript:alert(1)"
+	if err := s.Normalize(); err == nil {
+		t.Error("an unknown mode must be rejected")
+	}
+}

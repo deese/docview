@@ -154,11 +154,39 @@ export class General {
 }
 
 /**
+ * Links holds how links to other sites are opened.
+ */
+export class Links {
+    /**
+     * LinkAsk, LinkBrowser or LinkDocview
+     */
+    "mode": string;
+
+    /** Creates a new Links instance. */
+    constructor($$source: Partial<Links> = {}) {
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Links instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Links {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Links($$parsedSource as Partial<Links>);
+    }
+}
+
+/**
  * Settings is everything the Settings dialog edits.
  */
 export class Settings {
     "general": General;
     "fonts": Fonts;
+    "links": Links;
 
     /** Creates a new Settings instance. */
     constructor($$source: Partial<Settings> = {}) {
@@ -167,6 +195,9 @@ export class Settings {
         }
         if (!("fonts" in $$source)) {
             this["fonts"] = (new Fonts());
+        }
+        if (!("links" in $$source)) {
+            this["links"] = (new Links());
         }
 
         Object.assign(this, $$source);
@@ -178,12 +209,16 @@ export class Settings {
     static createFrom($$source: any = {}): Settings {
         const $$createField0_0 = $$createType2;
         const $$createField1_0 = $$createType3;
+        const $$createField2_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("general" in $$parsedSource) {
             $$parsedSource["general"] = $$createField0_0($$parsedSource["general"]);
         }
         if ("fonts" in $$parsedSource) {
             $$parsedSource["fonts"] = $$createField1_0($$parsedSource["fonts"]);
+        }
+        if ("links" in $$parsedSource) {
+            $$parsedSource["links"] = $$createField2_0($$parsedSource["links"]);
         }
         return new Settings($$parsedSource as Partial<Settings>);
     }
@@ -194,3 +229,4 @@ const $$createType0 = FontChoice.createFrom;
 const $$createType1 = $Create.Map($Create.Any, $$createType0);
 const $$createType2 = General.createFrom;
 const $$createType3 = Fonts.createFrom;
+const $$createType4 = Links.createFrom;
