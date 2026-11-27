@@ -6,17 +6,19 @@ Built with Go and [Wails v3](https://wails.io) (WebView2), with a Svelte fronten
 
 ## Status
 
-Early and used by one person. It works for browsing and searching docsets, but there is no uninstall or update for docsets yet, and the executable is not code-signed.
+Early and used by one person. It covers browsing, searching, installing, updating and removing docsets, and has a settings dialog. The executable is not code-signed.
 
 ## Features
 
 - Fuzzy search over every installed docset, held in memory (about 15 ms per query over 150,000 symbols in a synthetic benchmark).
-- Scope a search to one docset with a prefix, for example `py:split`, `tf:aws_s3_bucket` or `go:Println`.
+- Scope a search to one docset with a prefix, for example `py:split`, `tf:aws_s3_bucket` or `go:Println`, and to a symbol type with a second one: `py:class:Session` or `class:Session`.
 - Browse a docset by type, like Zeal and Dash: click its icon in the left bar to list its types, then expand one.
-- Tabs. Each tab remembers its query, scope, expanded types, selection and scroll position.
-- Dark and light themes that follow the system. In dark mode the documentation is darkened by Chromium's own dark mode, which keeps ClearType text and a soft `#121212` background. A status bar button shows a docset in its original colors. Set `DOCVIEW_NATIVE_DARK=0` to fall back to a generic CSS inversion if a docset looks wrong.
+- Tabs. Each tab remembers its query, scope, expanded types, selection and scroll position, and the open tabs come back at the next launch.
+- Back and forward in each page, bookmarks, find in page, and zoom of the documentation text.
+- Dark and light themes that follow the system. In dark mode the documentation is darkened by Chromium's own dark mode, which keeps ClearType text and a soft `#121212` background. A status bar button shows a docset in its original colors.
+- `docview py:split` from a terminal opens the best match in a new tab, reusing the window that is already open.
 - Reads both Dash index formats (`searchIndex` and Core Data) and tarix-packed docsets.
-- Installs docsets from the official catalog, the same index and mirrors Zeal uses.
+- Installs, updates and removes docsets from the official catalog, the same index and mirrors Zeal uses.
 
 ## Usage
 
@@ -26,13 +28,41 @@ Early and used by one person. It works for browsing and searching docsets, but t
 | `Up` / `Down`, `Enter` | Move through results, open the selected one |
 | `Ctrl+Enter` | Open the selected result in a new tab |
 | `Ctrl+T` / `Ctrl+W` | New tab / close tab |
+| `Alt+Left` / `Alt+Right` | Back / forward in the page |
+| `Ctrl+F` | Find in the page |
+| `Ctrl` + wheel, `Ctrl+Plus` / `Ctrl+Minus`, `Ctrl+0` | Zoom the documentation text, reset |
+| `Ctrl+,` | Settings |
 | `Esc` | Clear the search |
 
-Click `+` in the left bar to open the docset catalog, filter it and install what you need.
+The `+` in the left bar opens the settings on the Docsets tab, where you install, update and remove docsets. The star shows your bookmarks.
+
+## Settings
+
+The settings dialog (`Ctrl+,` or the gear in the left bar) has these tabs:
+
+- **Docsets**: the catalog and the installed docsets. "Check for updates" downloads a fresh copy of the catalog index, which is otherwise cached for a day.
+- **General**: reopen tabs at startup, start minimized, a tray icon, close to the tray, a global shortcut that shows or hides the window, the folder docsets live in, and what to do with links to other sites.
+- **Fuentes** (Fonts): force a text font and a code font, for all docsets or one at a time. A docset's own choice wins over the default, which wins over what the docset's CSS asks for. Empty means "leave it alone".
+- **Red** (Network): a proxy for the catalog and docset downloads.
+
+Preferences are kept in `%APPDATA%\docview\settings.json`, and the window's size and position in `window.json` next to it. Bookmarks, open tabs, zoom and the per-docset "original colors" choice live in the webview's local storage instead.
+
+### Links to other sites
+
+A link in a documentation page that leads to another site can be opened in the system browser (the default), in a docview window, or docview can ask each time. Only `http` and `https` links are ever opened. A docview window is a plain viewer with no address bar or tabs.
+
+### Proxy
+
+The proxy only applies to the catalog and docset downloads: the documentation itself is local. The options are no proxy, the system one, or a manual HTTP proxy with optional Basic credentials. "System" means the `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` variables first, then the static proxy and bypass list from the Windows Internet Settings. **Not supported**: PAC scripts (`proxy.pac`), WPAD, and proxies that authenticate with NTLM or Kerberos. The password is encrypted with Windows DPAPI before it is saved, so it only works for the same Windows user on the same machine.
+
+### Environment variables
+
+- `DOCVIEW_NATIVE_DARK=0` turns off Chromium's dark mode for documentation and uses a generic CSS inversion instead, in case a docset looks wrong.
+- `DOCVIEW_BROWSER_ARGS` appends extra Chromium switches for WebView2, separated by spaces. It is meant for experiments.
 
 ## Where docsets live
 
-Docview uses a single library, `%APPDATA%\docview\docsets`, which it installs into and the only folder it reads or modifies. It does not look at Zeal's folder. To bring over docsets you already have, copy their `.docset` folders (for example from `%LOCALAPPDATA%\Zeal\Zeal\docsets`) into that library, or install them again from the catalog. You can copy any other `.docset` folder in by hand as well.
+By default Docview uses a single library, `%APPDATA%\docview\docsets`, which it installs into and the only folder it reads or modifies. You can choose another folder in General; the existing docsets can be moved along (renamed when the new folder is on the same drive, copied otherwise, and nothing is deleted until everything has arrived) or left behind. Docview does not look at Zeal's folder. To bring over docsets you already have, copy their `.docset` folders (for example from `%LOCALAPPDATA%\Zeal\Zeal\docsets`) into the library, or install them again from the catalog.
 
 Tarix-packed docsets (most of the official ones) are converted once into a compressed SQLite file under `%LOCALAPPDATA%\docview`, in the background after launch. That can take from under a minute to a couple of minutes per docset the first time, and is instant afterwards. The cached catalog index lives in the same folder.
 
@@ -61,7 +91,7 @@ wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/wi
 go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o build/bin/docview.exe .
 ```
 
-The executable is written to `src/build/bin/docview.exe`. After changing a bound Go method, run `make bindings` to regenerate `src/frontend/bindings`. There is no live-reload dev mode yet.
+The executable is written to `src/build/bin/docview.exe`. After changing a bound Go method or a type the frontend uses, run `make bindings` to regenerate `src/frontend/bindings`. There is no live-reload dev mode yet.
 
 The frontend must be built before `go vet` or `go test` will compile, because `main.go` embeds `frontend/dist`.
 
@@ -72,7 +102,7 @@ cd src
 go test ./...
 ```
 
-Some tests use a Terraform docset installed in Zeal and skip themselves when it is not there. One test hits the live catalog and only runs with `DOCVIEW_NET=1`.
+Some tests use a Terraform docset installed in Zeal and skip themselves when it is not there. One test hits the live catalog and only runs with `DOCVIEW_NET=1`. The tray icon, the native folder chooser and the real appearance of the interface are not covered by tests.
 
 ## Releases
 
@@ -87,19 +117,24 @@ git push origin v0.1.0
 
 ```
 src/
-  main.go, app.go, install.go, handler.go   Wails app, bound methods, docs HTTP handler
+  main.go, app.go, window.go                Wails app, bound methods, window/tray/shortcut
+  install.go, library.go, links.go          install and update, the library folder, external links
+  network.go, handler.go                    proxy wiring, docs HTTP handler and origin check
   internal/docset/                          docset loading, index formats, tarix packing
   internal/search/                          in-memory fuzzy index
   internal/catalog/                         catalog listing and docset installer
+  internal/settings/                        the settings file and its validation
+  internal/netproxy/                        proxy choice and DPAPI password encryption
   reader/                                   CSS and JS injected into every docs page
-  frontend/                                 Svelte UI
-  build/                                    Wails icons and Windows manifest
+  frontend/                                 Svelte UI and the generated Go bindings
+  build/                                    icons and Windows manifest
 .github/workflows/release.yml               tag-triggered release
 ```
 
 ## Security notes
 
-- Documentation pages run their own JavaScript in the same origin as the interface. That is fine for the official docsets, but treat community docsets as untrusted until the pages are sandboxed.
+- Documentation pages run their own JavaScript in the same origin as the interface, so a page can call the Go methods the interface uses (install, uninstall, change settings). That is fine for the official docsets, but treat community docsets as untrusted until the pages are sandboxed.
+- Pages from other origins cannot: a docview window showing another site gets no access to those methods, because requests into the bridge are refused unless they come from the app's own origin.
 - The catalog gives no checksums or signatures for docsets. Docview only checks that the archive downloads and unpacks completely.
 - The release `.exe` is not signed, so SmartScreen will warn on first run.
 
