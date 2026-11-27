@@ -26,6 +26,11 @@ func main() {
 			Assets:  assets,
 			Handler: docHandler{app: app},
 		},
+		// A second launch (for example `docview py:split`) reuses this window.
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId:               "7c1f4a52-9d3e-4b8a-a6f0-2e5d8c91b347",
+			OnSecondInstanceLaunch: app.handleSecondInstance,
+		},
 		BackgroundColour: &options.RGBA{R: 20, G: 23, B: 27, A: 255},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Docsets, Entries, Open, OpenExternal, Search, Types } from '../wailsjs/go/main/App.js'
+  import { Docsets, Entries, Open, OpenExternal, Search, StartupQuery, Types } from '../wailsjs/go/main/App.js'
   import { EventsOn, Quit, WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime.js'
   import type { main, search } from '../wailsjs/go/models'
   import { typeColors } from './typeColors'
@@ -266,6 +266,20 @@
     findOpen = false
   })
 
+  // --- opening a search from the command line --------------------------------
+
+  // `docview py:split` opens the best match in a new tab; with no match the
+  // query is left in the search box so the empty result is visible.
+  async function openQuery(q: string) {
+    const text = q.trim()
+    if (!text) return
+    scope = null
+    openTypes = {}
+    query = text
+    const [top] = (await Search(text, 1)) ?? []
+    if (top) await openResult(top, true)
+  }
+
   // --- restoring the last session ------------------------------------------
 
   $effect(() => {
@@ -321,7 +335,8 @@
   })
 
   function highlight(name: string, q: string): { text: string; hit: boolean }[] {
-    const needle = q.toLowerCase().replace(/\s+/g, '').replace(/^[^:\s.]+:/, '')
+    // Drop up to two leading "docset:" / "type:" qualifiers, they are not part of the name.
+    const needle = q.toLowerCase().replace(/\s+/g, '').replace(/^([^:\s.]+:){1,2}/, '')
     const parts: { text: string; hit: boolean }[] = []
     let ni = 0
     for (const ch of name) {
@@ -532,13 +547,16 @@
     Docsets().then(async (d) => {
       docsets = d ?? []
       await restoreSession()
+      await openQuery(await StartupQuery())
     })
+    const stopQuery = EventsOn('open:query', (q: string) => openQuery(q))
     focusSearch()
     return () => {
       media.removeEventListener('change', onTheme)
       window.removeEventListener('message', onFrameMessage)
       stopProgress()
       stopDone()
+      stopQuery()
     }
   })
 

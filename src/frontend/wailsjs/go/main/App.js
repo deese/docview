@@ -34,6 +34,10 @@ export function Search(arg1, arg2) {
   return window['go']['main']['App']['Search'](arg1, arg2);
 }
 
+export function StartupQuery() {
+  return window['go']['main']['App']['StartupQuery']();
+}
+
 export function Types(arg1) {
   return window['go']['main']['App']['Types'](arg1);
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"docview/internal/catalog"
@@ -98,6 +99,35 @@ func (a *App) docset(id string) *docset.Docset {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.byID[id]
+}
+
+// queryFromArgs builds the startup search from command-line words, ignoring
+// flags (the Wails dev server passes some of its own).
+func queryFromArgs(args []string) string {
+	words := make([]string, 0, len(args))
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			words = append(words, arg)
+		}
+	}
+	return strings.TrimSpace(strings.Join(words, " "))
+}
+
+// StartupQuery returns the search given on the command line, for example
+// `docview py:split`, or "" when there is none.
+func (a *App) StartupQuery() string { return queryFromArgs(os.Args[1:]) }
+
+// handleSecondInstance runs when docview is launched again while already open:
+// it brings the existing window forward and passes on the command-line query.
+func (a *App) handleSecondInstance(data options.SecondInstanceData) {
+	if a.ctx == nil {
+		return
+	}
+	runtime.WindowUnminimise(a.ctx)
+	runtime.Show(a.ctx)
+	if q := queryFromArgs(data.Args); q != "" {
+		a.emit("open:query", q)
+	}
 }
 
 // removable reports whether d lives in the user library, the only folder
