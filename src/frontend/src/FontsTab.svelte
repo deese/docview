@@ -2,13 +2,13 @@
   import { onMount } from 'svelte'
   import type { DocsetInfo } from '../bindings/docview/models'
   import { installedFonts } from './fonts'
+  import { tr } from './i18n.svelte'
   import { prefs, updateSettings } from './settings.svelte'
 
   let { docsets }: { docsets: DocsetInfo[] } = $props()
 
   type Slot = 'body' | 'code'
 
-  const SAMPLE_TEXT = 'El veloz murciélago hindú comía feliz cardillo y kiwi. 0123456789'
   const SAMPLE_CODE = 'def get_status(id: str) -> dict:  # 0O 1lI {}[]()'
 
   let families = $state<string[]>([])
@@ -45,39 +45,39 @@
 
 <div class="fonts">
   <p class="hint">
-    Una fuente vacía respeta la que pide el docset. La de un docset tiene prioridad sobre la global.
-    {#if !families.length}Si no aparece la lista de fuentes instaladas, escribe el nombre exacto.{/if}
+    {tr('fonts.hint')}
+    {#if !families.length}{tr('fonts.noList')}{/if}
   </p>
 
-  <h3>Para todos los docsets</h3>
+  <h3>{tr('fonts.all')}</h3>
   <div class="row">
-    <label for="font-body">Texto</label>
-    <input id="font-body" list="installed-fonts" placeholder="(la del docset)" autocomplete="off" spellcheck="false"
+    <label for="font-body">{tr('fonts.text')}</label>
+    <input id="font-body" list="installed-fonts" placeholder={tr('fonts.placeholder')} autocomplete="off" spellcheck="false"
            value={globalFont('body')} onchange={(e) => commit(e.currentTarget, null, 'body')} />
   </div>
-  <p class="sample" style:font-family={preview(globalFont('body'), 'sans-serif')}>{SAMPLE_TEXT}</p>
+  <p class="sample" style:font-family={preview(globalFont('body'), 'sans-serif')}>{tr('fonts.sample')}</p>
   <div class="row">
-    <label for="font-code">Código</label>
-    <input id="font-code" list="installed-fonts" placeholder="(la del docset)" autocomplete="off" spellcheck="false"
+    <label for="font-code">{tr('fonts.code')}</label>
+    <input id="font-code" list="installed-fonts" placeholder={tr('fonts.placeholder')} autocomplete="off" spellcheck="false"
            value={globalFont('code')} onchange={(e) => commit(e.currentTarget, null, 'code')} />
   </div>
   <p class="sample code" style:font-family={preview(globalFont('code'), 'monospace')}>{SAMPLE_CODE}</p>
 
-  <h3>Por docset</h3>
-  <div class="table" role="table" aria-label="Fuentes por docset">
-    <div class="head" role="row"><span>Docset</span><span>Texto</span><span>Código</span></div>
+  <h3>{tr('fonts.perDocset')}</h3>
+  <div class="table" role="table" aria-label={tr('fonts.tableLabel')}>
+    <div class="head" role="row"><span>{tr('fonts.docset')}</span><span>{tr('fonts.text')}</span><span>{tr('fonts.code')}</span></div>
     {#each docsets as d (d.id)}
       <div class="line" role="row">
         <span class="title" title={d.title}>{d.title}</span>
-        <input aria-label={`Texto de ${d.title}`} list="installed-fonts" placeholder={globalFont('body') || '(la del docset)'}
+        <input aria-label={tr('fonts.textOf', { title: d.title })} list="installed-fonts" placeholder={globalFont('body') || tr('fonts.placeholder')}
                autocomplete="off" spellcheck="false" value={docsetFont(d.id, 'body')}
                onchange={(e) => commit(e.currentTarget, d.id, 'body')} />
-        <input aria-label={`Código de ${d.title}`} list="installed-fonts" placeholder={globalFont('code') || '(la del docset)'}
+        <input aria-label={tr('fonts.codeOf', { title: d.title })} list="installed-fonts" placeholder={globalFont('code') || tr('fonts.placeholder')}
                autocomplete="off" spellcheck="false" value={docsetFont(d.id, 'code')}
                onchange={(e) => commit(e.currentTarget, d.id, 'code')} />
       </div>
     {:else}
-      <p class="hint">No hay docsets instalados.</p>
+      <p class="hint">{tr('fonts.noDocsets')}</p>
     {/each}
   </div>
 

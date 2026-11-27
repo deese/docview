@@ -1,5 +1,6 @@
 <script lang="ts">
   import { OpenExternalAs } from '../bindings/docview/app'
+  import { tr } from './i18n.svelte'
   import { loadSettings } from './settings.svelte'
 
   let { url, onclose }: { url: string; onclose: () => void } = $props()
@@ -26,19 +27,19 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
 
 <div class="backdrop" role="presentation" onclick={onclose}>
-  <div class="dialog" role="alertdialog" aria-modal="true" aria-label="Abrir enlace externo" tabindex="-1"
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-label={tr('link.title')} tabindex="-1"
        onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
-    <h2>Abrir enlace externo</h2>
+    <h2>{tr('link.title')}</h2>
     <p class="url" title={url}>{url}</p>
     <label class="remember">
       <input type="checkbox" bind:checked={remember} />
-      Recordar mi elección
+      {tr('link.remember')}
     </label>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     <div class="buttons">
-      <button class="primary" onclick={() => open('browser')} disabled={busy}>Navegador del sistema</button>
-      <button onclick={() => open('docview')} disabled={busy}>Ventana de docview</button>
-      <button onclick={onclose} disabled={busy}>Cancelar</button>
+      <button class="primary" onclick={() => open('browser')} disabled={busy}>{tr('link.browser')}</button>
+      <button onclick={() => open('docview')} disabled={busy}>{tr('link.docview')}</button>
+      <button onclick={onclose} disabled={busy}>{tr('common.cancel')}</button>
     </div>
   </div>
 </div>

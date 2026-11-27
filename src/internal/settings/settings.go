@@ -19,10 +19,19 @@ const (
 	maxFontNameLen = 64
 	// maxShortcutLen bounds an accelerator like "Ctrl+Alt+Shift+F12".
 	maxShortcutLen = 40
+	// DefaultLanguage is what a fresh install shows, and what stands in for any
+	// language that has no translation.
+	DefaultLanguage = "en"
 )
+
+// languageCode matches the codes locale files are named by: en, es, pt-br.
+var languageCode = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{2,8})*$`)
 
 // General holds the behavior preferences.
 type General struct {
+	// Language is the interface language: the code of a locale file (en, es...).
+	// Normalize guarantees a well-formed code; one without a locale file shows English.
+	Language string `json:"language"`
 	// RestoreSession reopens the tabs of the previous run at startup.
 	RestoreSession bool `json:"restoreSession"`
 	// StartMinimized starts without showing the window: minimized to the
@@ -101,7 +110,7 @@ type Settings struct {
 // Default returns the settings of a fresh install.
 func Default() Settings {
 	return Settings{
-		General: General{RestoreSession: true},
+		General: General{RestoreSession: true, Language: DefaultLanguage},
 		Fonts:   Fonts{PerDocset: map[string]FontChoice{}},
 		Links:   Links{Mode: LinkBrowser}, // what docview always did
 		Network: Network{Proxy: Proxy{Mode: ProxySystem}},
@@ -132,6 +141,14 @@ func (s *Settings) Normalize() error {
 		}
 		c.Code, err = clean(c.Code)
 		return c, err
+	}
+
+	s.General.Language = strings.ToLower(strings.TrimSpace(s.General.Language))
+	switch {
+	case s.General.Language == "":
+		s.General.Language = DefaultLanguage
+	case !languageCode.MatchString(s.General.Language):
+		return fmt.Errorf("language %q is not a valid language code", s.General.Language)
 	}
 
 	s.General.GlobalShortcut = strings.TrimSpace(s.General.GlobalShortcut)

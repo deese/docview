@@ -68,6 +68,7 @@ type shell struct {
 
 	mu       sync.Mutex
 	tray     *application.SystemTray
+	trayLang string // the language the tray menu is in
 	shortcut string // the accelerator registered right now, if any
 	quitting bool
 }
@@ -83,7 +84,7 @@ func (s *shell) apply(g settings.General) error {
 	if err := s.setShortcut(g.GlobalShortcut); err != nil {
 		return err
 	}
-	s.setTray(g.Tray)
+	s.setTray(g.Tray, g.Language)
 	return nil
 }
 
@@ -105,7 +106,7 @@ func (s *shell) setShortcut(accelerator string) error {
 	return nil
 }
 
-func (s *shell) setTray(on bool) {
+func (s *shell) setTray(on bool, lang string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -114,16 +115,24 @@ func (s *shell) setTray(on bool) {
 		tray.SetIcon(trayIcon)
 		tray.SetTooltip("Docview")
 		tray.OnClick(s.toggle)
-		menu := s.app.NewMenu()
-		menu.Add("Mostrar Docview").OnClick(func(*application.Context) { s.show() })
-		menu.AddSeparator()
-		menu.Add("Salir").OnClick(func(*application.Context) { s.quit() })
-		tray.SetMenu(menu)
+		tray.SetMenu(s.trayMenu(lang))
 		s.tray = tray
+		s.trayLang = lang
+	case on && s.trayLang != lang:
+		s.tray.SetMenu(s.trayMenu(lang))
+		s.trayLang = lang
 	case !on && s.tray != nil:
 		s.tray.Destroy()
 		s.tray = nil
 	}
+}
+
+func (s *shell) trayMenu(lang string) *application.Menu {
+	menu := s.app.NewMenu()
+	menu.Add(translate(lang, "tray.show")).OnClick(func(*application.Context) { s.show() })
+	menu.AddSeparator()
+	menu.Add(translate(lang, "tray.quit")).OnClick(func(*application.Context) { s.quit() })
+	return menu
 }
 
 func (s *shell) show() {
