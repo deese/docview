@@ -31,7 +31,9 @@ type DocsetInfo struct {
 	Landing  string   `json:"landing"`
 	HasIcon  bool     `json:"hasIcon"`
 	Version  string   `json:"version"`
-	// Removable is true for docsets in the user library; the Zeal folder is read-only.
+	// Removable is true for docsets in the first library folder, the only one
+	// docview may modify. NewApp configures a single folder, so today it is
+	// always true; the guard protects any extra read-only folder added later.
 	Removable bool `json:"removable"`
 }
 
@@ -64,8 +66,6 @@ func NewApp() *App {
 		catalog:  catalog.New(filepath.Join(cache, "docview", "catalog.json")),
 		dirs: []string{
 			filepath.Join(config, "docview", "docsets"),
-			// Reuse docsets already installed by Zeal, read-only.
-			filepath.Join(cache, "Zeal", "Zeal", "docsets"),
 		},
 	}
 }

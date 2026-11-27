@@ -97,7 +97,7 @@ func (a *App) Install(name string) error {
 		return err
 	}
 
-	lib := a.dirs[0] // the user library; the Zeal folder is read-only for us
+	lib := a.dirs[0] // the user library, the only folder docview writes to
 	err = a.catalog.Install(a.context(), entry, lib, a.installProgress(name))
 	if err != nil {
 		return err

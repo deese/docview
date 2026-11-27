@@ -32,12 +32,7 @@ Click `+` in the left bar to open the docset catalog, filter it and install what
 
 ## Where docsets live
 
-Docview looks in two folders, and the first one wins if the same docset appears in both:
-
-1. `%APPDATA%\docview\docsets`, the library Docview installs into.
-2. `%LOCALAPPDATA%\Zeal\Zeal\docsets`, Zeal's folder, read-only. If you already use Zeal, your docsets show up with no setup.
-
-You can also copy any `.docset` folder into the first location by hand.
+Docview uses a single library, `%APPDATA%\docview\docsets`, which it installs into and the only folder it reads or modifies. It does not look at Zeal's folder. To bring over docsets you already have, copy their `.docset` folders (for example from `%LOCALAPPDATA%\Zeal\Zeal\docsets`) into that library, or install them again from the catalog. You can copy any other `.docset` folder in by hand as well.
 
 Tarix-packed docsets (most of the official ones) are converted once into a compressed SQLite file under `%LOCALAPPDATA%\docview`, in the background after launch. That can take from under a minute to a couple of minutes per docset the first time, and is instant afterwards. The cached catalog index lives in the same folder.
 
