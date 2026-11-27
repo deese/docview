@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Docsets, Entries, Open, OpenExternal, Search, StartupQuery, Types } from '../bindings/docview/app'
+  import { Docsets, Entries, NativeDark, Open, OpenExternal, Search, StartupQuery, Types } from '../bindings/docview/app'
   import { Application, Window } from '@wailsio/runtime'
   import type { DocsetInfo, TypeInfo } from '../bindings/docview/models'
   import type { Result } from '../bindings/docview/internal/search/models'
@@ -35,6 +35,7 @@
   // Docsets whose pages are shown with their own colors even in dark mode.
   let originalColors = $state<Record<string, boolean>>(loadJSON('docview.original-colors', {}))
   let darkMode = $state(false)
+  let nativeDark = $state(false)
   let sessionReady = $state(false)
   let findOpen = $state(false)
   let findText = $state('')
@@ -183,8 +184,10 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   }
 
+  // 'dark' inverts the page with a CSS filter, 'native' lets Chromium darken it
+  // (experimental, see NativeDark in Go), 'light' shows it as authored.
   const effectiveTheme = (docsetId: string | undefined) =>
-    darkMode && !(docsetId && originalColors[docsetId]) ? 'dark' : 'light'
+    darkMode && !(docsetId && originalColors[docsetId]) ? (nativeDark ? 'native' : 'dark') : 'light'
 
   // Tells one page which theme to use. The attribute on the iframe lets the
   // reader get it right on first paint; the message covers pages already loaded.
@@ -198,6 +201,7 @@
 
   $effect(() => {
     void darkMode
+    void nativeDark
     void originalColors
     for (const t of tabs) pushTheme(t.id)
   })
@@ -617,6 +621,7 @@
       await openQuery(await StartupQuery())
     })
     const stopQuery = onEvent('open:query', (q: string) => openQuery(q))
+    NativeDark().then((on) => (nativeDark = on))
     const stopTransfers = listenTransfers() // install/update progress, shown even with the dialog closed
     focusSearch()
     return () => {

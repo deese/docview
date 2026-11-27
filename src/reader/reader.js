@@ -3,8 +3,13 @@
 (function () {
   var root = document.documentElement;
 
+  // "dark" inverts the page with a CSS filter. "native" leaves it to Chromium's
+  // own dark mode (experimental). "light" shows the page as authored, and asks
+  // Chromium not to darken it either ("only light" is the documented opt-out).
   function applyTheme(theme) {
-    root.setAttribute("data-dv-theme", theme === "dark" ? "dark" : "light");
+    var value = theme === "dark" || theme === "native" ? theme : "light";
+    root.setAttribute("data-dv-theme", value);
+    root.style.colorScheme = value === "light" ? "only light" : "";
   }
 
   // The shell decides per docset whether to invert colors and records the

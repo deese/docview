@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestQueryFromArgs(t *testing.T) {
 	cases := []struct {
@@ -17,6 +20,25 @@ func TestQueryFromArgs(t *testing.T) {
 	for _, c := range cases {
 		if got := queryFromArgs(c.args); got != c.want {
 			t.Errorf("queryFromArgs(%q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+}
+
+func TestBrowserArgs(t *testing.T) {
+	cases := []struct {
+		nativeDark bool
+		extra      string
+		want       []string
+	}{
+		{false, "", nil},
+		{false, "  ", nil},
+		{true, "", []string{"--blink-settings=forceDarkModeEnabled=true"}},
+		{false, "--a --b=1", []string{"--a", "--b=1"}},
+		{true, "--a", []string{"--blink-settings=forceDarkModeEnabled=true", "--a"}},
+	}
+	for _, c := range cases {
+		if got := browserArgs(c.nativeDark, c.extra); !slices.Equal(got, c.want) {
+			t.Errorf("browserArgs(%v, %q) = %q, want %q", c.nativeDark, c.extra, got, c.want)
 		}
 	}
 }

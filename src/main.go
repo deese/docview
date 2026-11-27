@@ -5,12 +5,31 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+// nativeDarkEnabled reports whether Chromium's own dark mode is on
+// (DOCVIEW_NATIVE_DARK=1). It is an experiment to replace the CSS filter that
+// inverts documentation pages, which forces grayscale text anti-aliasing
+// instead of ClearType.
+func nativeDarkEnabled() bool { return os.Getenv("DOCVIEW_NATIVE_DARK") == "1" }
+
+// browserArgs lists the extra Chromium switches for WebView2: the dark mode
+// one when enabled, plus anything in extra (DOCVIEW_BROWSER_ARGS, separated by
+// spaces) so other switches can be tried without rebuilding.
+func browserArgs(nativeDark bool, extra string) []string {
+	var args []string
+	if nativeDark {
+		args = append(args, "--blink-settings=forceDarkModeEnabled=true")
+	}
+	return append(args, strings.Fields(extra)...)
+}
 
 func main() {
 	app := NewApp()
@@ -29,6 +48,9 @@ func main() {
 			// Documentation pages, icons and reader assets are served by docHandler;
 			// everything else falls through to the embedded frontend.
 			Middleware: func(next http.Handler) http.Handler { return docHandler{app: app, next: next} },
+		},
+		Windows: application.WindowsOptions{
+			AdditionalBrowserArgs: browserArgs(nativeDarkEnabled(), os.Getenv("DOCVIEW_BROWSER_ARGS")),
 		},
 		// A second launch (for example `docview py:split`) reuses this window.
 		SingleInstance: &application.SingleInstanceOptions{

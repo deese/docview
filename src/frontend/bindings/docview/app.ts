@@ -55,6 +55,14 @@ export function Install(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * NativeDark reports whether Chromium's own dark mode is in use (experimental,
+ * DOCVIEW_NATIVE_DARK=1), in which case pages must not be inverted with CSS.
+ */
+export function NativeDark(): $CancellablePromise<boolean> {
+    return $Call.ByID(1748005070);
+}
+
+/**
  * Open prepares the docset if needed and returns the reader URL for path.
  */
 export function Open(id: string, path: string): $CancellablePromise<string> {
