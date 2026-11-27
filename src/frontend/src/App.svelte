@@ -17,7 +17,7 @@
   type SavedSession = { tabs: Bookmark[]; active: number }
   type Nav ={ query: string; scope: string | null; selected: number; scroll: number; open: Record<string, boolean> }
   type Tab = { id: number; title: string; docset: string; url: string; path: string; nav?: Nav }
-  type Heading = { text: string; level: number; el: Element }
+  type Heading = { text: string; level: number; index: number }
 
   let docsets = $state<DocsetInfo[]>([])
   let query = $state('')
@@ -27,7 +27,8 @@
   let searchMs = $state(0)
   let tabs = $state<Tab[]>([])
   let activeId = $state(0)
-  let outline = $state.raw<Heading[]>([])
+  // The headings of each tab's page, reported by the page itself (it cannot be read from here).
+  let outlines = $state.raw<Record<number, Heading[]>>({})
   // Docsets being packed in the background: id -> files processed so far.
   let progress = $state<Record<string, number>>({})
   // Docset the user is waiting on (clicked before it was ready), if any.
@@ -53,6 +54,7 @@
   const frames = new Map<number, HTMLIFrameElement>()
 
   const activeTab = $derived(tabs.find((t) => t.id === activeId))
+  const outline = $derived(outlines[activeId] ?? [])
   const totalSymbols = $derived(docsets.reduce((n, d) => n + d.entries, 0))
   const scopeKeyword = $derived(scope ? docsets.find((d) => d.id === scope)?.keywords[0] : undefined)
 
@@ -207,21 +209,41 @@
   const effectiveTheme = (docsetId: string | undefined) =>
     darkMode && !(docsetId && originalColors[docsetId]) ? (nativeDark ? 'native' : 'dark') : 'light'
 
-  // Tells one page which theme to use. The attribute on the iframe lets the
-  // reader get it right on first paint; the message covers pages already loaded.
-  function pushTheme(tabId: number) {
+  // --- talking to the documentation pages ------------------------------------
+
+  // The pages come from another origin than this app, so they cannot be reached
+  // into: no contentDocument, no shared storage, no calling into Go. Everything
+  // crosses as a message, addressed to the page's own origin.
+
+  const originOf = (el: HTMLIFrameElement): string | null => {
+    try {
+      return new URL(el.src).origin
+    } catch {
+      return null
+    }
+  }
+
+  function post(tabId: number, message: Record<string, unknown>) {
     const el = frames.get(tabId)
-    if (!el) return
-    const theme = effectiveTheme(tabs.find((t) => t.id === tabId)?.docset)
-    el.dataset.dvTheme = theme
-    el.contentWindow?.postMessage({ type: 'theme', theme }, '*')
+    const origin = el ? originOf(el) : null
+    if (el?.contentWindow && origin) el.contentWindow.postMessage(message, origin)
+  }
+
+  // Everything one page needs to render the way the user wants. A page asks for
+  // it when it starts ('hello') and gets it again whenever any of it changes.
+  function pushConfig(tabId: number) {
+    const docset = tabs.find((t) => t.id === tabId)?.docset
+    const { body, code } = resolveFonts(prefs.current, docset)
+    post(tabId, { type: 'config', theme: effectiveTheme(docset), zoom, fontBody: body, fontCode: code })
   }
 
   $effect(() => {
     void darkMode
     void nativeDark
     void originalColors
-    for (const t of tabs) pushTheme(t.id)
+    void zoom
+    void prefs.current
+    for (const t of tabs) pushConfig(t.id)
   })
 
   $effect(() => saveJSON('docview.original-colors', $state.snapshot(originalColors)))
@@ -257,39 +279,11 @@
     wheelAccum = 0
   }
 
-  // Same pattern as the theme: attribute for first paint, message for pages already loaded.
-  function pushZoom(tabId: number) {
-    const el = frames.get(tabId)
-    if (!el) return
-    el.dataset.dvZoom = String(zoom)
-    el.contentWindow?.postMessage({ type: 'zoom', zoom }, '*')
-  }
-
-  $effect(() => {
-    saveJSON('docview.zoom', zoom)
-    for (const t of tabs) pushZoom(t.id)
-  })
-
-  // --- font overrides ---------------------------------------------------------
-
-  // Same pattern as the theme: attributes for first paint, a message for pages already loaded.
-  function pushFonts(tabId: number) {
-    const el = frames.get(tabId)
-    if (!el) return
-    const { body, code } = resolveFonts(prefs.current, tabs.find((t) => t.id === tabId)?.docset)
-    el.dataset.dvFontBody = body
-    el.dataset.dvFontCode = code
-    el.contentWindow?.postMessage({ type: 'fonts', body, code }, '*')
-  }
-
-  $effect(() => {
-    void prefs.current
-    for (const t of tabs) pushFonts(t.id)
-  })
+  $effect(() => saveJSON('docview.zoom', zoom))
 
   // --- history, bookmarks, find in page ------------------------------------
 
-  const goHistory = (delta: -1 | 1) => frames.get(activeId)?.contentWindow?.history.go(delta)
+  const goHistory = (delta: -1 | 1) => post(activeId, { type: 'history', delta })
 
   const visibleBookmarks = $derived(bookmarks.filter((b) => docsets.some((d) => d.id === b.docset)))
   const bookmarked = $derived(!!activeTab && bookmarks.some((b) => b.docset === activeTab.docset && b.path === activeTab.path))
@@ -304,17 +298,6 @@
 
   $effect(() => saveJSON('docview.bookmarks', $state.snapshot(bookmarks)))
 
-  type FindWindow = Window & { find: (text: string, caseSensitive: boolean, backwards: boolean, wrap: boolean) => boolean }
-
-  function countMatches(haystack: string, needle: string): number {
-    if (!needle) return 0
-    const text = haystack.toLowerCase()
-    const target = needle.toLowerCase()
-    let count = 0
-    for (let i = text.indexOf(target); i >= 0; i = text.indexOf(target, i + target.length)) count++
-    return count
-  }
-
   async function openFind() {
     if (!activeTab) return
     findOpen = true
@@ -326,14 +309,13 @@
 
   function closeFind() {
     findOpen = false
-    frames.get(activeId)?.contentWindow?.getSelection()?.removeAllRanges()
+    post(activeId, { type: 'find-clear' })
   }
 
-  // Selects the next (or previous) match in the page and refreshes the counter.
+  // Asks the page to select the next (or previous) match; it answers with the
+  // number of matches ('find-result').
   function updateFind(step: boolean, backwards = false) {
-    const el = frames.get(activeId)
-    findCount = countMatches(el?.contentDocument?.body?.innerText ?? '', findText)
-    if (step && findText && el?.contentWindow) (el.contentWindow as FindWindow).find(findText, false, backwards, true)
+    post(activeId, { type: 'find', text: findText, step, backwards })
   }
 
   function handleFindKey(ev: KeyboardEvent) {
@@ -491,33 +473,24 @@
     const wasActive = activeId === id
     tabs.splice(i, 1)
     frames.delete(id)
+    const { [id]: _gone, ...rest } = outlines
+    outlines = rest
     if (wasActive) {
       const next = tabs[Math.min(i, tabs.length - 1)]
       activeId = next?.id ?? 0
       if (next?.nav) restoreNav(next.nav)
     }
-    outline = []
   }
 
   function newTab() {
     if (activeTab) activeTab.nav = snapshotNav()
     activeId = 0
-    outline = []
     focusSearch()
   }
 
   function frame(node: HTMLIFrameElement, id: number) {
     frames.set(id, node)
-    node.dataset.dvTheme = effectiveTheme(tabs.find((t) => t.id === id)?.docset)
-    node.dataset.dvZoom = String(zoom)
-    const fonts = resolveFonts(prefs.current, tabs.find((t) => t.id === id)?.docset)
-    node.dataset.dvFontBody = fonts.body
-    node.dataset.dvFontCode = fonts.code
-    node.addEventListener('load', () => {
-      pushTheme(id)
-      pushZoom(id)
-      pushFonts(id)
-    })
+    node.addEventListener('load', () => pushConfig(id)) // the page also asks for it by itself ('hello')
     return { destroy: () => frames.delete(id) }
   }
 
@@ -538,14 +511,23 @@
     const entry = [...frames.entries()].find(([, f]) => f.contentWindow === ev.source)
     if (!entry) return
     const [id, el] = entry
+    if (ev.origin !== originOf(el)) return // only the page's own origin may speak for it
     switch (data.type) {
+      case 'hello':
+        pushConfig(id)
+        break
+      case 'outline':
+        outlines = { ...outlines, [id]: sanitizeOutline(data.items) }
+        break
+      case 'find-result':
+        if (id === activeId && typeof data.count === 'number') findCount = data.count
+        break
       case 'nav': {
         const tab = tabs.find((t) => t.id === id)
         if (tab && data.title) tab.title = data.title
         // Following a link inside the page moves the tab (and its highlight in the navigator).
         const path = typeof data.path === 'string' ? docPath(data.path) : null
         if (tab && path) tab.path = path
-        if (id === activeId) outline = readOutline(el)
         break
       }
       case 'external':
@@ -560,22 +542,14 @@
     }
   }
 
-  function readOutline(el: HTMLIFrameElement): Heading[] {
-    const doc = el.contentDocument
-    if (!doc) return []
-    return [...doc.querySelectorAll('h1, h2, h3')]
+  // What a page reports is data from outside: keep only well-formed headings.
+  function sanitizeOutline(items: unknown): Heading[] {
+    if (!Array.isArray(items)) return []
+    return items
       .slice(0, 80)
-      .map((h) => ({ text: (h.textContent ?? '').replace(/[¶#]\s*$/, '').trim(), level: Number(h.tagName[1]), el: h }))
+      .map((item, index) => ({ text: String(item?.text ?? ''), level: Math.min(3, Math.max(1, Number(item?.level) || 1)), index }))
       .filter((h) => h.text)
   }
-
-  $effect(() => {
-    // Recompute the outline when switching tabs.
-    const id = activeId
-    outline = []
-    const el = frames.get(id)
-    if (el?.contentDocument?.readyState === 'complete') outline = readOutline(el)
-  })
 
   const tabLabel = (t: Tab) => t.title.replace(/\s+—.*$/, '')
 
@@ -830,7 +804,10 @@
 
     <main class="doc">
       {#each tabs as t (t.id)}
-        <iframe use:frame={t.id} class:hidden={t.id !== activeId} src={t.url} title={t.title}></iframe>
+        <!-- Scripts and same-origin (the page's own origin, not ours) are what a docset needs.
+             Left out on purpose: top navigation, pop-ups, forms, modals and downloads. -->
+        <iframe use:frame={t.id} class:hidden={t.id !== activeId} src={t.url} title={t.title}
+                sandbox="allow-scripts allow-same-origin"></iframe>
       {/each}
       {#if findOpen && activeTab}
         <div class="findbar" role="search">
@@ -867,8 +844,8 @@
 
     <aside class="outline" aria-label="En esta página">
       <h3>En esta página</h3>
-      {#each outline as h}
-        <button class="item l{h.level}" onclick={() => h.el.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>
+      {#each outline as h (h.index)}
+        <button class="item l{h.level}" onclick={() => post(activeId, { type: 'outline-scroll', index: h.index })}>{h.text}</button>
       {:else}
         <p class="none">Sin encabezados</p>
       {/each}

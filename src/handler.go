@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -21,15 +22,31 @@ const (
 	iconPrefix = "/_icon/"
 	// wailsPrefix is where Wails serves its runtime and receives calls to Go.
 	wailsPrefix = "/wails/"
-	// appOrigin is the origin the app's own pages are served from.
-	appOrigin = "http://wails.localhost"
+	// appHost is where the app's own pages are served from. Wails hands us every
+	// request whose host merely starts with "wails.localhost", which is how the
+	// documentation can live on a second origin.
+	appHost   = "wails.localhost"
+	appOrigin = "http://" + appHost
+	// docsHost is where documentation pages are served from. It is a different
+	// origin from the app, so a page cannot reach the app's DOM or storage or
+	// call into Go, whatever JavaScript the docset ships.
+	//
+	// The name is chosen for two reasons. It starts with "wails.localhost" so
+	// Wails intercepts it. And it ends with ".wails.localhost" so that it is the
+	// same *site* as the app: a frame from another site runs in another process,
+	// and WebView2 does not intercept that process's requests, so the page would
+	// load without its stylesheets and scripts. Same site, different origin keeps
+	// it in the app's process while the same-origin policy still separates them.
+	// The ".localhost" ending also keeps it off the real DNS.
+	docsHost   = "wails.localhost-docs.wails.localhost"
+	docsOrigin = "http://" + docsHost
 	// docCSP keeps documentation pages offline: they may run their own scripts
 	// and styles but cannot contact other hosts, load remote scripts, or submit
-	// forms elsewhere. This blocks tracking and exfiltration; it does not stop
-	// a page from reaching the app shell, which shares its origin.
+	// forms elsewhere, and only the app (or the page itself) may frame them.
+	// This blocks tracking and exfiltration.
 	docCSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
 		"style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; " +
-		"base-uri 'self'; form-action 'self'"
+		"base-uri 'self'; form-action 'self'; frame-ancestors 'self' " + appOrigin
 	readerPrefix = "/_dv/"
 	injectedTags = `<link rel="stylesheet" href="/_dv/reader.css"><script src="/_dv/reader.js"></script>`
 )
@@ -41,7 +58,37 @@ type docHandler struct {
 	next http.Handler // the embedded frontend; nil in tests
 }
 
+// ServeHTTP sends each request to the origin it belongs to. Documentation and
+// the app never answer on each other's host.
 func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch requestHost(r) {
+	case docsHost:
+		h.serveDocsOrigin(w, r)
+	case appHost:
+		h.serveAppOrigin(w, r)
+	default:
+		// Wails passes on any host that starts with "wails.localhost", including
+		// names like wails.localhost.example.com. Only our two are ours.
+		http.Error(w, "unknown host", http.StatusMisdirectedRequest)
+	}
+}
+
+// serveDocsOrigin serves what documentation pages need: the pages themselves
+// and the reader assets injected into them. Nothing else, so a docset cannot
+// load the app's scripts or reach the bridge to Go.
+func (h docHandler) serveDocsOrigin(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case strings.HasPrefix(r.URL.Path, readerPrefix):
+		h.serveReaderAsset(w, r)
+	case strings.HasPrefix(r.URL.Path, docPrefix):
+		h.serveDoc(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// serveAppOrigin serves the app's own pages, its icons and the bridge to Go.
+func (h docHandler) serveAppOrigin(w http.ResponseWriter, r *http.Request) {
 	// Calls from the page into Go arrive as requests under /wails/. The webview
 	// can also show other sites (a link opened in a docview window), and a page
 	// from another origin could otherwise run bound methods with a "simple"
@@ -51,17 +98,24 @@ func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case strings.HasPrefix(r.URL.Path, readerPrefix):
-		h.serveReaderAsset(w, r)
-	case strings.HasPrefix(r.URL.Path, docPrefix):
-		h.serveDoc(w, r)
 	case strings.HasPrefix(r.URL.Path, iconPrefix):
 		h.serveIcon(w, r)
+	case strings.HasPrefix(r.URL.Path, docPrefix), strings.HasPrefix(r.URL.Path, readerPrefix):
+		http.NotFound(w, r) // documentation lives on its own origin
 	case h.next != nil:
 		h.next.ServeHTTP(w, r)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// requestHost is the host a request was made to, lower-cased and without a port.
+func requestHost(r *http.Request) string {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSuffix(host, "."))
 }
 
 // fromOwnOrigin reports whether a request came from this app's own pages. The
@@ -165,7 +219,7 @@ func docURL(id, p string) string {
 	for i, s := range segments {
 		segments[i] = url.PathEscape(s)
 	}
-	u := docPrefix + id + "/" + strings.Join(segments, "/")
+	u := docsOrigin + docPrefix + id + "/" + strings.Join(segments, "/")
 	if hasAnchor {
 		u += "#" + anchor
 	}

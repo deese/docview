@@ -1,5 +1,13 @@
 /* Injected into every documentation page served by docview. */
 html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
+
+/*
+ * Hidden until the app has sent its configuration (reader.js sets data-dv-ready),
+ * so a dark page never flashes white. The animation is a way out that does not
+ * depend on any script: after 0.6 s the page shows regardless.
+ */
+html:not([data-dv-ready]) { visibility: hidden; animation: dv-reveal 0s linear .6s forwards; }
+@keyframes dv-reveal { to { visibility: visible; } }
 ::selection { background: rgba(60, 197, 208, .3); }
 
 /*

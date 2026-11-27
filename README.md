@@ -133,8 +133,10 @@ src/
 
 ## Security notes
 
-- Documentation pages run their own JavaScript in the same origin as the interface, so a page can call the Go methods the interface uses (install, uninstall, change settings). That is fine for the official docsets, but treat community docsets as untrusted until the pages are sandboxed.
-- Pages from other origins cannot: a docview window showing another site gets no access to those methods, because requests into the bridge are refused unless they come from the app's own origin.
+- Documentation pages run their own JavaScript, but on a different origin from the interface (`http://wails.localhost-docs.wails.localhost`, against `http://wails.localhost`) and inside a sandboxed frame. A page cannot read the interface's DOM or storage, cannot call the Go methods the interface uses (install, uninstall, change settings), and cannot navigate the window, open pop-ups or submit forms. The interface and the pages talk only through messages addressed to each other's origin.
+- Requests into the bridge to Go are refused unless they come from the interface's own origin, and the bridge does not exist on the documentation origin. A docview window showing another site is covered the same way.
+- All docsets share the documentation origin, so they are isolated from the app but not from each other: one docset's JavaScript could read another docset's pages and local storage.
+- This relies on how Wails 3.1 chooses which requests to serve: any host that *starts with* `wails.localhost`. The documentation host is also deliberately on the same site as the app, because WebView2 does not intercept the requests of a frame from another site. If a future Wails changes either behavior, documentation pages will load without styles or scripts; the Go tests cover the routing, but not Wails itself.
 - The catalog gives no checksums or signatures for docsets. Docview only checks that the archive downloads and unpacks completely.
 - The release `.exe` is not signed, so SmartScreen will warn on first run.
 
