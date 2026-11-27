@@ -32,11 +32,28 @@ export function Catalog(): $CancellablePromise<$models.CatalogItem[]> {
 }
 
 /**
+ * ChangeDocsetsDir points docview at another docsets folder; "" means the
+ * default. With move set, the docsets of the current library go along (see
+ * relocate); without it the new folder is used as it is, and the docsets left
+ * in the old one are simply not seen any more. Nothing changes if it fails.
+ */
+export function ChangeDocsetsDir(dir: string, move: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3377087095, dir, move);
+}
+
+/**
  * CloseWindow is the close button of the custom title bar. It quits, or hides
  * the window in the tray when the preferences say so.
  */
 export function CloseWindow(): $CancellablePromise<void> {
     return $Call.ByID(3642446947);
+}
+
+/**
+ * DefaultDocsetsDir is where the library lives when the settings do not say otherwise.
+ */
+export function DefaultDocsetsDir(): $CancellablePromise<string> {
+    return $Call.ByID(2019538752);
 }
 
 /**
@@ -46,6 +63,13 @@ export function Docsets(): $CancellablePromise<$models.DocsetInfo[]> {
     return $Call.ByID(3185926920).then(($result: any) => {
         return $$createType3($result);
     });
+}
+
+/**
+ * DocsetsDir is the folder docsets are installed into and read from.
+ */
+export function DocsetsDir(): $CancellablePromise<string> {
+    return $Call.ByID(3377458207);
 }
 
 /**
@@ -88,6 +112,13 @@ export function Open(id: string, path: string): $CancellablePromise<string> {
  */
 export function OpenExternal(rawURL: string): $CancellablePromise<void> {
     return $Call.ByID(4238767710, rawURL);
+}
+
+/**
+ * PickFolder opens the system folder chooser. It returns "" if the user cancels.
+ */
+export function PickFolder(title: string): $CancellablePromise<string> {
+    return $Call.ByID(1618095492, title);
 }
 
 /**

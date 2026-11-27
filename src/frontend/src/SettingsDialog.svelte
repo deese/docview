@@ -5,13 +5,14 @@
   import GeneralTab from './GeneralTab.svelte'
   import type { SettingsTab } from './settings.svelte'
 
-  let { docsets, initialTab, onclose, oninstalled, onupdated, onremoved }: {
+  let { docsets, initialTab, onclose, oninstalled, onupdated, onremoved, onlibrarychanged }: {
     docsets: DocsetInfo[]
     initialTab: SettingsTab
     onclose: () => void
     oninstalled: () => void
     onupdated: (id: string) => void
     onremoved: (id: string) => void
+    onlibrarychanged: () => void
   } = $props()
 
   const TABS: { id: SettingsTab; label: string }[] = [
@@ -45,7 +46,7 @@
       {#if tab === 'docsets'}
         <DocsetsTab {docsets} {oninstalled} {onupdated} {onremoved} />
       {:else if tab === 'general'}
-        <GeneralTab />
+        <GeneralTab {onlibrarychanged} />
       {:else if tab === 'fonts'}
         <FontsTab {docsets} />
       {/if}

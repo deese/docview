@@ -86,6 +86,9 @@ func (a *App) catalogItems(entries []catalog.Entry) []CatalogItem {
 // Install downloads a docset into the user library and makes it searchable.
 // It emits "install:progress" events with bytes downloaded and the total.
 func (a *App) Install(name string) error {
+	if err := a.checkLibraryFree(); err != nil {
+		return err
+	}
 	a.ensureLoaded()
 	if _, busy := a.installing.LoadOrStore(name, true); busy {
 		return fmt.Errorf("%s is already being installed", name)
@@ -97,7 +100,7 @@ func (a *App) Install(name string) error {
 		return err
 	}
 
-	lib := a.dirs[0] // the user library, the only folder docview writes to
+	lib := a.library() // the user library, the only folder docview writes to
 	err = a.catalog.Install(a.context(), entry, lib, a.installProgress(name))
 	if err != nil {
 		return err
@@ -136,6 +139,9 @@ func (a *App) installProgress(name string) func(done, total int64) {
 // Update replaces an installed docset with the latest catalog version. The old
 // copy keeps working until the new one is fully downloaded.
 func (a *App) Update(name string) error {
+	if err := a.checkLibraryFree(); err != nil {
+		return err
+	}
 	a.ensureLoaded()
 	if _, busy := a.installing.LoadOrStore(name, true); busy {
 		return fmt.Errorf("%s is already being installed", name)
@@ -163,7 +169,7 @@ func (a *App) Update(name string) error {
 			lock.Unlock()
 		}
 	}()
-	err = a.catalog.Update(a.context(), entry, a.dirs[0], a.installProgress(name), func() error {
+	err = a.catalog.Update(a.context(), entry, a.library(), a.installProgress(name), func() error {
 		lock.Lock()
 		locked = true
 		d.Close()
@@ -191,6 +197,9 @@ func (a *App) Update(name string) error {
 // Uninstall removes a docset from the user library, together with its packed
 // cache. Docsets that live in the Zeal folder cannot be removed.
 func (a *App) Uninstall(id string) error {
+	if err := a.checkLibraryFree(); err != nil {
+		return err
+	}
 	d := a.docset(id)
 	if d == nil {
 		return fmt.Errorf("unknown docset %q", id)

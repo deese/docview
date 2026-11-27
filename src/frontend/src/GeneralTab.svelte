@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { prefs, updateSettings } from './settings.svelte'
+  import { onMount } from 'svelte'
+  import { ChangeDocsetsDir, DefaultDocsetsDir, DocsetsDir, PickFolder } from '../bindings/docview/app'
+  import { onEvent } from './events'
+  import { loadSettings, prefs, updateSettings } from './settings.svelte'
+
+  let { onlibrarychanged }: { onlibrarychanged: () => void } = $props()
 
   type Flag = 'restoreSession' | 'startMinimized' | 'tray' | 'closeToTray'
 
@@ -63,6 +68,51 @@
     }
     saveShortcut([...modifiers, key].join('+'))
   }
+
+  // --- docsets folder --------------------------------------------------------
+
+  let library = $state('')
+  let defaultLibrary = $state('')
+  // The folder the user picked and has not confirmed yet; '' stands for the default one.
+  let picked = $state<string | null>(null)
+  let working = $state(false)
+  let progress = $state('')
+
+  onMount(() => {
+    DocsetsDir().then((dir) => (library = dir))
+    DefaultDocsetsDir().then((dir) => (defaultLibrary = dir))
+    return onEvent<{ done: number; total: number; name: string }>('library:move', (p) => {
+      progress = p.name ? `Moviendo ${p.name} (${p.done + 1} de ${p.total})…` : ''
+    })
+  })
+
+  async function chooseFolder() {
+    error = ''
+    try {
+      const dir = await PickFolder('Elige la carpeta de docsets')
+      if (dir) picked = dir
+    } catch (e) {
+      error = String(e)
+    }
+  }
+
+  async function applyFolder(dir: string, move: boolean) {
+    working = true
+    error = ''
+    progress = ''
+    try {
+      await ChangeDocsetsDir(dir, move)
+      library = await DocsetsDir()
+      picked = null
+      await loadSettings() // Go saved the new folder itself
+      onlibrarychanged()
+    } catch (e) {
+      error = String(e)
+    } finally {
+      working = false
+      progress = ''
+    }
+  }
 </script>
 
 <div class="general">
@@ -90,6 +140,33 @@
     </div>
   </div>
 
+  <div class="row shortcut">
+    <span class="spacer"></span>
+    <div>
+      <label for="library"><strong>Carpeta de docsets</strong></label>
+      <small>Donde se instalan y desde donde se leen los docsets.</small>
+      <div class="field">
+        <input id="library" class="path" readonly value={library} title={library} />
+        <button onclick={chooseFolder} disabled={working}>Cambiar…</button>
+        {#if defaultLibrary && library !== defaultLibrary}
+          <button onclick={() => (picked = '')} disabled={working}>Predeterminada</button>
+        {/if}
+      </div>
+      {#if picked !== null}
+        <div class="confirm" role="group" aria-label="Confirmar cambio de carpeta">
+          <p>{picked === '' ? `Volver a la carpeta predeterminada: ${defaultLibrary}` : `Nueva carpeta: ${picked}`}</p>
+          <div class="buttons">
+            <button class="primary" onclick={() => applyFolder(picked ?? '', true)} disabled={working}>Mover los docsets y usarla</button>
+            <button onclick={() => applyFolder(picked ?? '', false)} disabled={working}>Usarla sin mover</button>
+            <button onclick={() => (picked = null)} disabled={working}>Cancelar</button>
+          </div>
+          <small>«Sin mover» deja los docsets actuales donde están y docview dejará de verlos. Mover puede tardar si la carpeta nueva está en otro disco.</small>
+          {#if progress}<p class="progress" role="status">{progress}</p>{/if}
+        </div>
+      {/if}
+    </div>
+  </div>
+
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 </div>
 
@@ -100,13 +177,19 @@
   .row input[type='checkbox'] { margin-top: 3px; accent-color: var(--accent); }
   .row span { display: grid; gap: 2px; }
   .spacer { width: 13px; flex: none; }
-  .shortcut > div { display: grid; gap: 4px; flex: 1; }
+  .shortcut > div { display: grid; gap: 4px; flex: 1; min-width: 0; }
   .field { display: flex; gap: 8px; margin-top: 4px; }
-  .field input { flex: 1; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--win); outline: 0; cursor: pointer; font-family: var(--font-code); }
+  .field input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--win); outline: 0; cursor: pointer; font-family: var(--font-code); }
+  .field input.path { cursor: default; font-size: 12px; text-overflow: ellipsis; user-select: text; }
   .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .field button { padding: 0 14px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); }
-  .field button:hover:not(:disabled) { color: var(--fg); background: var(--line); }
-  .field button:disabled { opacity: .5; }
+  .field button, .buttons button { padding: 0 14px; height: 32px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); white-space: nowrap; }
+  .field button:hover:not(:disabled), .buttons button:hover:not(:disabled) { color: var(--fg); background: var(--line); }
+  .field button:disabled, .buttons button:disabled { opacity: .5; }
+  .confirm { display: grid; gap: 8px; margin-top: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .confirm p { margin: 0; overflow-wrap: anywhere; user-select: text; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+  .buttons .primary { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .progress { color: var(--accent); }
   small { color: var(--muted); font-size: 12px; }
   .err { margin: 0; color: #d4493a; font-size: 12px; user-select: text; }
 </style>

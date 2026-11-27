@@ -167,6 +167,19 @@
     await refreshDocsets()
   }
 
+  // The library moved to another folder: what was cached about the old one is
+  // stale, and tabs of docsets that are no longer there have nothing to show.
+  async function handleLibraryChanged() {
+    typesCache = {}
+    entriesCache = {}
+    openTypes = {}
+    await refreshDocsets()
+    const present = new Set(docsets.map((d) => d.id))
+    for (const t of tabs.filter((t) => !present.has(t.docset))) closeTab(t.id)
+    await tick()
+    if (scope && !present.has(scope)) scope = null
+  }
+
   async function handleDocsetRemoved(id: string) {
     for (const t of tabs.filter((t) => t.docset === id)) closeTab(t.id)
     forgetDocsetCaches(id)
@@ -681,7 +694,7 @@
 
 {#if settingsTab}
   <SettingsDialog {docsets} initialTab={settingsTab} onclose={() => (settingsTab = null)} oninstalled={refreshDocsets}
-                  onupdated={handleDocsetUpdated} onremoved={handleDocsetRemoved} />
+                  onupdated={handleDocsetUpdated} onremoved={handleDocsetRemoved} onlibrarychanged={handleLibraryChanged} />
 {/if}
 
 <div class="window">

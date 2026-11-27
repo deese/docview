@@ -35,6 +35,9 @@ type General struct {
 	// GlobalShortcut is an accelerator such as "Ctrl+Alt+D" that shows or
 	// hides the window from anywhere. Empty means none.
 	GlobalShortcut string `json:"globalShortcut"`
+	// DocsetsDir is the folder docview installs docsets into and reads them
+	// from. Empty means the default (%APPDATA%\docview\docsets).
+	DocsetsDir string `json:"docsetsDir"`
 }
 
 // FontChoice overrides the fonts of documentation pages. An empty name means
@@ -99,6 +102,13 @@ func (s *Settings) Normalize() error {
 		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '+' {
 			return fmt.Errorf("shortcut %q contains the character %q, which is not allowed", s.General.GlobalShortcut, r)
 		}
+	}
+	s.General.DocsetsDir = strings.TrimSpace(s.General.DocsetsDir)
+	if dir := s.General.DocsetsDir; dir != "" {
+		if !filepath.IsAbs(dir) || strings.ContainsRune(dir, 0) {
+			return fmt.Errorf("the docsets folder %q must be an absolute path", dir)
+		}
+		s.General.DocsetsDir = filepath.Clean(dir)
 	}
 	if !s.General.Tray {
 		s.General.CloseToTray = false // closing to a tray that is not there would leave no way back

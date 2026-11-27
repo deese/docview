@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -58,6 +59,12 @@ type App struct {
 
 	catalog *catalog.Client
 
+	// dirsMu guards dirs, which changes when the user picks another docsets
+	// folder. dirs[0] is the library docview writes to.
+	dirsMu         sync.RWMutex
+	defaultLibrary string // where the library lives unless the settings say otherwise
+	libraryBusy    atomic.Bool
+
 	setMu        sync.RWMutex
 	settings     settings.Settings
 	settingsPath string
@@ -72,14 +79,18 @@ func NewApp() *App {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "docview:", err)
 	}
+	library := filepath.Join(config, "docview", "docsets")
+	defaultLibrary := library
+	if dir := prefs.General.DocsetsDir; dir != "" {
+		library = dir
+	}
 	return &App{
-		settings:     prefs,
-		settingsPath: settingsPath,
-		cacheDir:     filepath.Join(cache, "docview"),
-		catalog:      catalog.New(filepath.Join(cache, "docview", "catalog.json")),
-		dirs: []string{
-			filepath.Join(config, "docview", "docsets"),
-		},
+		defaultLibrary: defaultLibrary,
+		settings:       prefs,
+		settingsPath:   settingsPath,
+		cacheDir:       filepath.Join(cache, "docview"),
+		catalog:        catalog.New(filepath.Join(cache, "docview", "catalog.json")),
+		dirs:           []string{library},
 	}
 }
 
@@ -204,10 +215,28 @@ func (a *App) handleSecondInstance(data application.SecondInstanceData) {
 	}
 }
 
+// library is the folder docview installs docsets into.
+func (a *App) library() string {
+	a.dirsMu.RLock()
+	defer a.dirsMu.RUnlock()
+	if len(a.dirs) == 0 {
+		return ""
+	}
+	return a.dirs[0]
+}
+
+// libraryDirs is a copy of every folder docsets are read from.
+func (a *App) libraryDirs() []string {
+	a.dirsMu.RLock()
+	defer a.dirsMu.RUnlock()
+	return slices.Clone(a.dirs)
+}
+
 // removable reports whether d lives in the user library, the only folder
 // docview may modify.
 func (a *App) removable(d *docset.Docset) bool {
-	return len(a.dirs) > 0 && filepath.Clean(filepath.Dir(d.Dir)) == filepath.Clean(a.dirs[0])
+	lib := a.library()
+	return lib != "" && filepath.Clean(filepath.Dir(d.Dir)) == filepath.Clean(lib)
 }
 
 // Reload rescans the library folders and rebuilds the search index.
@@ -221,7 +250,7 @@ func (a *App) Reload() error {
 // reload does the scan; the caller must hold loadMu.
 func (a *App) reload() {
 	defer func() { a.loaded = true }()
-	found, failed := docset.Discover(a.dirs...)
+	found, failed := docset.Discover(a.libraryDirs()...)
 	for path, err := range failed {
 		fmt.Fprintf(os.Stderr, "docview: skipped %s: %v\n", path, err)
 	}

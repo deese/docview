@@ -167,3 +167,21 @@ func TestWindowStateRoundTripAndBadFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeDocsetsDir(t *testing.T) {
+	s := Default()
+	if err := s.Normalize(); err != nil || s.General.DocsetsDir != "" {
+		t.Fatalf("empty means the default: %q, %v", s.General.DocsetsDir, err)
+	}
+	abs := filepath.Join(t.TempDir(), "docsets")
+	s.General.DocsetsDir = "  " + abs + string(filepath.Separator) + "." + string(filepath.Separator) + " "
+	if err := s.Normalize(); err != nil || s.General.DocsetsDir != abs {
+		t.Fatalf("an absolute path is trimmed and cleaned: %q, %v", s.General.DocsetsDir, err)
+	}
+	for _, bad := range []string{"docsets", `..\docsets`, "./x"} {
+		s.General.DocsetsDir = bad
+		if err := s.Normalize(); err == nil {
+			t.Errorf("relative path %q must be rejected", bad)
+		}
+	}
+}

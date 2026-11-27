@@ -114,6 +114,12 @@ export class General {
      */
     "globalShortcut": string;
 
+    /**
+     * DocsetsDir is the folder docview installs docsets into and reads them
+     * from. Empty means the default (%APPDATA%\docview\docsets).
+     */
+    "docsetsDir": string;
+
     /** Creates a new General instance. */
     constructor($$source: Partial<General> = {}) {
         if (!("restoreSession" in $$source)) {
@@ -130,6 +136,9 @@ export class General {
         }
         if (!("globalShortcut" in $$source)) {
             this["globalShortcut"] = "";
+        }
+        if (!("docsetsDir" in $$source)) {
+            this["docsetsDir"] = "";
         }
 
         Object.assign(this, $$source);
