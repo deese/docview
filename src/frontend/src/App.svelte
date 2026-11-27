@@ -12,6 +12,7 @@
   import { listenTransfers, percent, transfers } from './transfers.svelte'
   import { loadSettings, prefs, type SettingsTab } from './settings.svelte'
   import { resolveFonts } from './fonts'
+  import { PanelSize } from './panelSize.svelte'
 
   type Bookmark = { docset: string; path: string; title: string }
   type SavedSession = { tabs: Bookmark[]; active: number }
@@ -56,48 +57,28 @@
   const activeTab = $derived(tabs.find((t) => t.id === activeId))
   const outline = $derived(outlines[activeId] ?? [])
 
-  // --- width of the "En esta página" panel, adjustable by dragging its edge ------
+  // --- widths of the two side panels, adjustable by dragging their edges ------------
 
-  const OUTLINE_MIN = 140
-  const OUTLINE_MAX = 520
-  const OUTLINE_DEFAULT = 200
-  const OUTLINE_STEP = 16
-  // The rest of the layout (icon rail, navigator) and a usable page keep this much.
-  const FIXED_COLUMNS = 56 + 320
+  const RAIL_WIDTH = 56
   const MIN_PAGE_WIDTH = 240
-
-  const clampOutline = (width: number, max = OUTLINE_MAX) => Math.round(Math.min(max, Math.max(OUTLINE_MIN, width)))
-  const savedOutline = Number(loadJSON<number>('docview.outline-width', OUTLINE_DEFAULT))
-  let outlineWidth = $state(clampOutline(Number.isFinite(savedOutline) ? savedOutline : OUTLINE_DEFAULT))
+  // Each panel is also capped to a share of the window, so a small window cannot be
+  // taken over by the panels. The grid columns below use the same shares.
+  const NAV_SHARE = 0.35
+  const OUTLINE_SHARE = 0.3
   let appEl = $state<HTMLElement>()
-  let resizing = $state(false)
 
-  // The widest the panel may be right now: it must leave room for the page.
-  const outlineMax = () => Math.min(OUTLINE_MAX, (appEl?.clientWidth ?? 0) - FIXED_COLUMNS - MIN_PAGE_WIDTH)
-
-  // The pointer is captured by the handle, so the drag keeps working while it
-  // moves over the page, which would otherwise swallow the mouse events.
-  function startResize(ev: PointerEvent) {
-    ;(ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId)
-    resizing = true
-    ev.preventDefault()
-  }
-
-  function moveResize(ev: PointerEvent) {
-    if (!resizing || !appEl) return
-    outlineWidth = clampOutline(appEl.getBoundingClientRect().right - ev.clientX, outlineMax())
-  }
-
-  const endResize = () => (resizing = false)
-
-  function resizeKey(ev: KeyboardEvent) {
-    const delta = ev.key === 'ArrowLeft' ? OUTLINE_STEP : ev.key === 'ArrowRight' ? -OUTLINE_STEP : 0
-    if (!delta) return
-    ev.preventDefault()
-    outlineWidth = clampOutline(outlineWidth + delta, outlineMax())
-  }
-
-  $effect(() => saveJSON('docview.outline-width', outlineWidth))
+  const navPanel: PanelSize = new PanelSize({
+    key: 'docview.navigator-width', min: 220, max: 560, fallback: 320, step: 16, growKey: 'ArrowRight',
+    container: () => appEl,
+    widthAt: (x, bounds) => x - bounds.left - RAIL_WIDTH,
+    room: (el): number => Math.min(el.clientWidth * NAV_SHARE, el.clientWidth - RAIL_WIDTH - outlinePanel.width - MIN_PAGE_WIDTH),
+  })
+  const outlinePanel: PanelSize = new PanelSize({
+    key: 'docview.outline-width', min: 140, max: 520, fallback: 200, step: 16, growKey: 'ArrowLeft',
+    container: () => appEl,
+    widthAt: (x, bounds) => bounds.right - x,
+    room: (el): number => Math.min(el.clientWidth * OUTLINE_SHARE, el.clientWidth - RAIL_WIDTH - navPanel.width - MIN_PAGE_WIDTH),
+  })
   const totalSymbols = $derived(docsets.reduce((n, d) => n + d.entries, 0))
   const scopeKeyword = $derived(scope ? docsets.find((d) => d.id === scope)?.keywords[0] : undefined)
 
@@ -751,7 +732,8 @@
     </div>
   </header>
 
-  <div class="app" class:resizing bind:this={appEl} style:--outline-w="{outlineWidth}px">
+  <div class="app" class:resizing={navPanel.resizing || outlinePanel.resizing} bind:this={appEl}
+       style:--nav-w="{navPanel.width}px" style:--outline-w="{outlinePanel.width}px">
     <nav class="rail" aria-label="Docsets">
       <div class="rail-list">
         {#each docsets as d (d.id)}
@@ -894,15 +876,19 @@
       {/each}
     </aside>
 
-    <!-- Not inside the aside: that scrolls and clips, and the handle must overlap its edge.
-         A focusable separator with a value is the WAI-ARIA "window splitter" pattern, which
-         Svelte's accessibility check does not know, hence the two ignores. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div class="grip" class:active={resizing} role="separator" aria-orientation="vertical" tabindex="0"
-         aria-label="Ancho del panel «En esta página»" aria-valuenow={outlineWidth} aria-valuemin={OUTLINE_MIN} aria-valuemax={OUTLINE_MAX}
-         style:right="min({outlineWidth}px, 45%)" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"
-         onpointerdown={startResize} onpointermove={moveResize} onpointerup={endResize} onpointercancel={endResize}
-         ondblclick={() => (outlineWidth = OUTLINE_DEFAULT)} onkeydown={resizeKey}></div>
+    <!-- The handles are not inside the panels: those scroll and clip, and a handle must overlap
+         the panel's edge. A focusable separator with a value is the WAI-ARIA "window splitter"
+         pattern, which Svelte's accessibility check does not know, hence the two ignores. -->
+    {#snippet grip(panel: PanelSize, label: string, side: 'left' | 'right', position: string)}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div class="grip" class:left={side === 'left'} class:active={panel.resizing} role="separator" aria-orientation="vertical"
+           tabindex="0" aria-label={label} aria-valuenow={panel.width} aria-valuemin={panel.min} aria-valuemax={panel.max}
+           style="{side}: {position}" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"
+           onpointerdown={panel.start} onpointermove={panel.move} onpointerup={panel.end} onpointercancel={panel.end}
+           ondblclick={panel.reset} onkeydown={panel.key}></div>
+    {/snippet}
+    {@render grip(navPanel, 'Ancho del navegador de símbolos', 'left', `calc(${RAIL_WIDTH}px + min(${navPanel.width}px, ${NAV_SHARE * 100}%))`)}
+    {@render grip(outlinePanel, 'Ancho del panel «En esta página»', 'right', `min(${outlinePanel.width}px, ${OUTLINE_SHARE * 100}%)`)}
   </div>
 
   <footer class="status">
@@ -972,11 +958,12 @@
   .winctl button:hover { background: var(--line); color: var(--fg); }
   .winctl .close:hover { background: #c42b1c; color: #fff; }
 
-  .app { position: relative; display: grid; grid-template-columns: 56px 320px minmax(0, 1fr) min(var(--outline-w, 200px), 45%); flex: 1; min-height: 0; }
+  .app { position: relative; display: grid; grid-template-columns: 56px min(var(--nav-w, 320px), 35%) minmax(0, 1fr) min(var(--outline-w, 200px), 30%); flex: 1; min-height: 0; }
   .app.resizing { user-select: none; cursor: col-resize; }
   /* A wide strip to grab, with a thin line that shows on hover, centered on the panel's border. */
   .grip { position: absolute; top: 0; bottom: 0; width: 9px; transform: translateX(4px); cursor: col-resize; z-index: 3; touch-action: none; outline: 0; }
   .grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); background: transparent; transition: background .12s; }
+  .grip.left { transform: translateX(-4px); }
   .grip:hover::after, .grip.active::after, .grip:focus-visible::after { background: var(--accent); }
 
   /* Docset rail */
