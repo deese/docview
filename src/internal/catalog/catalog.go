@@ -5,8 +5,10 @@ package catalog
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +46,10 @@ type Entry struct {
 	Extra    struct {
 		Keywords []string `json:"keywords"`
 	} `json:"extra"`
+	// Icon and Icon2x are base64 PNGs. Official Kapeli archives do not carry
+	// their own icon, so the index is where they come from.
+	Icon   string `json:"icon"`
+	Icon2x string `json:"icon2x"`
 }
 
 // Latest returns the newest version listed, or "" when the index has none.
@@ -251,7 +257,36 @@ func (c *Client) download(ctx context.Context, e Entry, dest string, progress fu
 	if _, err := os.Stat(filepath.Join(dest, "Contents", "Info.plist")); err != nil {
 		return fmt.Errorf("%s: archive is not a docset (no Contents/Info.plist)", e.Name)
 	}
+	_ = writeIcons(dest, e) // cosmetic: a missing icon must not fail the install
 	return writeMeta(dest, e)
+}
+
+// maxIconBytes bounds an icon taken from the index.
+const maxIconBytes = 1 << 20
+
+var pngMagic = []byte("\x89PNG\r\n\x1a\n")
+
+// writeIcons stores the icons from the index in the docset folder, as
+// icon.png and icon@2x.png, unless the archive already shipped its own.
+// Entries that are not valid base64 PNGs are skipped.
+func writeIcons(dir string, e Entry) error {
+	for _, ic := range []struct{ name, data string }{{"icon.png", e.Icon}, {"icon@2x.png", e.Icon2x}} {
+		path := filepath.Join(dir, ic.name)
+		if ic.data == "" {
+			continue
+		}
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(ic.data)
+		if err != nil || len(raw) > maxIconBytes || !bytes.HasPrefix(raw, pngMagic) {
+			continue
+		}
+		if err := os.WriteFile(path, raw, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeMeta records the catalog metadata next to the docset, in the format

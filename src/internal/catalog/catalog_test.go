@@ -72,6 +72,56 @@ func goodArchive(t *testing.T) []byte {
 	)
 }
 
+// onePixelPNG is a valid 1x1 PNG, base64 encoded like the catalog's icon fields.
+const onePixelPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+func TestInstallWritesIconsFromIndex(t *testing.T) {
+	entry := Entry{Name: "Fake", Title: "Fake Docs", Versions: []string{"1.0"}, Icon: onePixelPNG, Icon2x: "not base64 at all!"}
+	dir := t.TempDir()
+	if err := writeIcons(dir, entry); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "icon.png"))
+	if err != nil || !bytes.HasPrefix(raw, pngMagic) {
+		t.Fatalf("icon.png not written as a PNG: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "icon@2x.png")); err == nil {
+		t.Fatal("an invalid icon must be skipped, not written")
+	}
+
+	// An icon that came inside the archive is never overwritten.
+	own := t.TempDir()
+	if err := os.WriteFile(filepath.Join(own, "icon.png"), []byte("shipped by the docset"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeIcons(own, entry); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(own, "icon.png")); string(got) != "shipped by the docset" {
+		t.Fatalf("archive icon was overwritten: %q", got)
+	}
+}
+
+func TestInstallEndToEndHasIcon(t *testing.T) {
+	archive := goodArchive(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/d/Fake/latest", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(archive) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := newClient(t, srv)
+
+	lib := t.TempDir()
+	e := Entry{Name: "Fake", Title: "Fake Docs", Versions: []string{"1.0"}, Icon: onePixelPNG, Icon2x: onePixelPNG}
+	if err := c.Install(context.Background(), e, lib, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"icon.png", "icon@2x.png", "meta.json"} {
+		if _, err := os.Stat(filepath.Join(lib, "Fake.docset", name)); err != nil {
+			t.Fatalf("%s missing after install: %v", name, err)
+		}
+	}
+}
+
 func TestRefreshBypassesCache(t *testing.T) {
 	var hits atomic.Int32
 	srv := fakeServer(t, goodArchive(t), &hits)
