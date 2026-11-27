@@ -8,6 +8,7 @@ export {
 
 export {
     CatalogItem,
+    ConnectionTest,
     DocsetInfo,
     TypeInfo
 } from "./models.js";

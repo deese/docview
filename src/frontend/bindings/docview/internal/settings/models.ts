@@ -181,12 +181,89 @@ export class Links {
 }
 
 /**
+ * Network holds the network preferences.
+ */
+export class Network {
+    "proxy": Proxy;
+
+    /** Creates a new Network instance. */
+    constructor($$source: Partial<Network> = {}) {
+        if (!("proxy" in $$source)) {
+            this["proxy"] = (new Proxy());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Network instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Network {
+        const $$createField0_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("proxy" in $$parsedSource) {
+            $$parsedSource["proxy"] = $$createField0_0($$parsedSource["proxy"]);
+        }
+        return new Network($$parsedSource as Partial<Network>);
+    }
+}
+
+/**
+ * Proxy holds the proxy used for the catalog and docset downloads.
+ */
+export class Proxy {
+    /**
+     * ProxyNone, ProxySystem or ProxyManual
+     */
+    "mode": string;
+    "host": string;
+    "port": number;
+    "user": string;
+
+    /**
+     * PasswordEnc is the proxy password encrypted with Windows DPAPI (base64).
+     * It is only ever written through SetProxyPassword, never in clear text.
+     */
+    "passwordEnc": string;
+
+    /** Creates a new Proxy instance. */
+    constructor($$source: Partial<Proxy> = {}) {
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("host" in $$source)) {
+            this["host"] = "";
+        }
+        if (!("port" in $$source)) {
+            this["port"] = 0;
+        }
+        if (!("user" in $$source)) {
+            this["user"] = "";
+        }
+        if (!("passwordEnc" in $$source)) {
+            this["passwordEnc"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Proxy instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Proxy {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Proxy($$parsedSource as Partial<Proxy>);
+    }
+}
+
+/**
  * Settings is everything the Settings dialog edits.
  */
 export class Settings {
     "general": General;
     "fonts": Fonts;
     "links": Links;
+    "network": Network;
 
     /** Creates a new Settings instance. */
     constructor($$source: Partial<Settings> = {}) {
@@ -199,6 +276,9 @@ export class Settings {
         if (!("links" in $$source)) {
             this["links"] = (new Links());
         }
+        if (!("network" in $$source)) {
+            this["network"] = (new Network());
+        }
 
         Object.assign(this, $$source);
     }
@@ -207,9 +287,10 @@ export class Settings {
      * Creates a new Settings instance from a string or object.
      */
     static createFrom($$source: any = {}): Settings {
-        const $$createField0_0 = $$createType2;
-        const $$createField1_0 = $$createType3;
-        const $$createField2_0 = $$createType4;
+        const $$createField0_0 = $$createType3;
+        const $$createField1_0 = $$createType4;
+        const $$createField2_0 = $$createType5;
+        const $$createField3_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("general" in $$parsedSource) {
             $$parsedSource["general"] = $$createField0_0($$parsedSource["general"]);
@@ -220,6 +301,9 @@ export class Settings {
         if ("links" in $$parsedSource) {
             $$parsedSource["links"] = $$createField2_0($$parsedSource["links"]);
         }
+        if ("network" in $$parsedSource) {
+            $$parsedSource["network"] = $$createField3_0($$parsedSource["network"]);
+        }
         return new Settings($$parsedSource as Partial<Settings>);
     }
 }
@@ -227,6 +311,8 @@ export class Settings {
 // Private type creation functions
 const $$createType0 = FontChoice.createFrom;
 const $$createType1 = $Create.Map($Create.Any, $$createType0);
-const $$createType2 = General.createFrom;
-const $$createType3 = Fonts.createFrom;
-const $$createType4 = Links.createFrom;
+const $$createType2 = Proxy.createFrom;
+const $$createType3 = General.createFrom;
+const $$createType4 = Fonts.createFrom;
+const $$createType5 = Links.createFrom;
+const $$createType6 = Network.createFrom;

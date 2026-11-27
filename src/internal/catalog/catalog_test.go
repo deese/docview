@@ -284,3 +284,37 @@ func TestRealCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProbeAndSetTransport(t *testing.T) {
+	var hits atomic.Int32
+	srv := fakeServer(t, goodArchive(t), &hits)
+	c := newClient(t, srv)
+
+	took, err := c.Probe(context.Background())
+	if err != nil || took < 0 || hits.Load() != 1 {
+		t.Fatalf("Probe against a healthy catalog: %v, %v, hits=%d", took, err, hits.Load())
+	}
+
+	// A transport swapped in later is used by the next request.
+	var used atomic.Int32
+	c.SetTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		used.Add(1)
+		return http.DefaultTransport.RoundTrip(r)
+	}))
+	if _, err := c.Probe(context.Background()); err != nil || used.Load() != 1 {
+		t.Fatalf("the new transport must carry the request: used=%d, %v", used.Load(), err)
+	}
+
+	for status, want := range map[int]string{407: "407", 500: "500"} {
+		bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		defer bad.Close()
+		c.IndexURL = bad.URL
+		if _, err := c.Probe(context.Background()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("status %d: expected an error mentioning %s, got %v", status, want, err)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

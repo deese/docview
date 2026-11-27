@@ -2,7 +2,7 @@
 import { Settings as FetchSettings, SaveSettings } from '../bindings/docview/app'
 import type { Settings } from '../bindings/docview/internal/settings/models'
 
-export type SettingsTab = 'docsets' | 'general' | 'fonts'
+export type SettingsTab = 'docsets' | 'general' | 'fonts' | 'network'
 
 // null until the first load. Mutate through updateSettings, never directly.
 export const prefs = $state<{ current: Settings | null }>({ current: null })

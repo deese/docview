@@ -3,6 +3,7 @@
   import DocsetsTab from './DocsetsTab.svelte'
   import FontsTab from './FontsTab.svelte'
   import GeneralTab from './GeneralTab.svelte'
+  import NetworkTab from './NetworkTab.svelte'
   import type { SettingsTab } from './settings.svelte'
 
   let { docsets, initialTab, onclose, oninstalled, onupdated, onremoved, onlibrarychanged }: {
@@ -19,6 +20,7 @@
     { id: 'docsets', label: 'Docsets' },
     { id: 'general', label: 'General' },
     { id: 'fonts', label: 'Fuentes' },
+    { id: 'network', label: 'Red' },
   ]
 
   // The dialog opens on the tab that was asked for and the user can move freely afterwards.
@@ -49,6 +51,8 @@
         <GeneralTab {onlibrarychanged} />
       {:else if tab === 'fonts'}
         <FontsTab {docsets} />
+      {:else if tab === 'network'}
+        <NetworkTab />
       {/if}
     </div>
   </div>

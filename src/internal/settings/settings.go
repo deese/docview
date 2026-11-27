@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -66,11 +67,35 @@ type Links struct {
 	Mode string `json:"mode"` // LinkAsk, LinkBrowser or LinkDocview
 }
 
+// How docview reaches the network for the catalog and docset downloads.
+const (
+	ProxyNone   = "none"   // connect directly
+	ProxySystem = "system" // what Windows (and the environment) say
+	ProxyManual = "manual" // the host and port set here
+)
+
+// Proxy holds the proxy used for the catalog and docset downloads.
+type Proxy struct {
+	Mode string `json:"mode"` // ProxyNone, ProxySystem or ProxyManual
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	User string `json:"user"`
+	// PasswordEnc is the proxy password encrypted with Windows DPAPI (base64).
+	// It is only ever written through SetProxyPassword, never in clear text.
+	PasswordEnc string `json:"passwordEnc"`
+}
+
+// Network holds the network preferences.
+type Network struct {
+	Proxy Proxy `json:"proxy"`
+}
+
 // Settings is everything the Settings dialog edits.
 type Settings struct {
 	General General `json:"general"`
 	Fonts   Fonts   `json:"fonts"`
 	Links   Links   `json:"links"`
+	Network Network `json:"network"`
 }
 
 // Default returns the settings of a fresh install.
@@ -79,6 +104,7 @@ func Default() Settings {
 		General: General{RestoreSession: true},
 		Fonts:   Fonts{PerDocset: map[string]FontChoice{}},
 		Links:   Links{Mode: LinkBrowser}, // what docview always did
+		Network: Network{Proxy: Proxy{Mode: ProxySystem}},
 	}
 }
 
@@ -123,6 +149,10 @@ func (s *Settings) Normalize() error {
 	case LinkAsk, LinkBrowser, LinkDocview:
 	default:
 		return fmt.Errorf("unknown link behavior %q", s.Links.Mode)
+	}
+
+	if err := s.Network.Proxy.normalize(); err != nil {
+		return err
 	}
 
 	s.General.DocsetsDir = strings.TrimSpace(s.General.DocsetsDir)
@@ -223,3 +253,33 @@ func LoadWindowState(path string) (w WindowState, ok bool) {
 
 // SaveWindowState writes the window state atomically.
 func SaveWindowState(path string, w WindowState) error { return writeJSON(path, w) }
+
+// hostPattern accepts a host name, an IPv4 address or a bracketed IPv6 address.
+// It deliberately rejects anything that could change the meaning of a URL
+// (schemes, slashes, credentials, spaces).
+var hostPattern = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])$`)
+
+func (p *Proxy) normalize() error {
+	switch p.Mode {
+	case "":
+		p.Mode = ProxySystem
+	case ProxyNone, ProxySystem, ProxyManual:
+	default:
+		return fmt.Errorf("unknown proxy mode %q", p.Mode)
+	}
+	p.Host = strings.TrimSpace(p.Host)
+	p.User = strings.TrimSpace(p.User)
+	if p.Mode != ProxyManual {
+		return nil // the manual fields are kept as they are so switching back is painless
+	}
+	if !hostPattern.MatchString(p.Host) {
+		return fmt.Errorf("the proxy host %q is not a valid host name or address", p.Host)
+	}
+	if p.Port < 1 || p.Port > 65535 {
+		return fmt.Errorf("the proxy port %d must be between 1 and 65535", p.Port)
+	}
+	if len(p.User) > 128 || strings.ContainsAny(p.User, ":\x00\r\n") {
+		return errors.New("the proxy user name is too long or contains a colon or a control character")
+	}
+	return nil
+}

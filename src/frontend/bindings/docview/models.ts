@@ -75,6 +75,34 @@ export class CatalogItem {
 }
 
 /**
+ * ConnectionTest is the outcome of a successful TestConnection.
+ */
+export class ConnectionTest {
+    "host": string;
+    "millis": number;
+
+    /** Creates a new ConnectionTest instance. */
+    constructor($$source: Partial<ConnectionTest> = {}) {
+        if (!("host" in $$source)) {
+            this["host"] = "";
+        }
+        if (!("millis" in $$source)) {
+            this["millis"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionTest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionTest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConnectionTest($$parsedSource as Partial<ConnectionTest>);
+    }
+}
+
+/**
  * DocsetInfo describes an installed docset to the interface.
  */
 export class DocsetInfo {

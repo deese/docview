@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -62,6 +63,7 @@ func (e Entry) Latest() string {
 
 // Client talks to the catalog. The zero value is not usable; use New.
 type Client struct {
+	mu          sync.RWMutex // guards HTTP, which SetTransport can replace while requests run
 	HTTP        *http.Client
 	CacheFile   string        // where the index is cached between runs
 	TTL         time.Duration // how long a cached index stays fresh
@@ -78,6 +80,48 @@ func New(cacheFile string) *Client {
 		IndexURL:    defaultIndexURL,
 		DownloadURL: defaultDownloadURL,
 	}
+}
+
+// httpClient is the client to use for the next request.
+func (c *Client) httpClient() *http.Client {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.HTTP
+}
+
+// SetTransport changes how the client reaches the network, for example to go
+// through a proxy. Requests already in flight keep the old one. There is still
+// no overall timeout: docsets are large.
+func (c *Client) SetTransport(rt http.RoundTripper) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.HTTP = &http.Client{Transport: rt}
+}
+
+// Probe fetches the first kilobyte of the catalog index to check that the
+// network (and the proxy, if there is one) works, and returns how long it took.
+func (c *Client) Probe(ctx context.Context) (time.Duration, error) {
+	start := time.Now()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.IndexURL, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusProxyAuthRequired:
+		return 0, errors.New("the proxy asked for credentials that were not accepted (407)")
+	default:
+		return 0, fmt.Errorf("the catalog answered %s", resp.Status)
+	}
+	if _, err := io.CopyN(io.Discard, resp.Body, 1024); err != nil && !errors.Is(err, io.EOF) {
+		return 0, err
+	}
+	return time.Since(start), nil
 }
 
 // List returns the catalog, from the cache when fresh. If the network fails
@@ -124,7 +168,7 @@ func (c *Client) fetchIndex(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +285,7 @@ func (c *Client) download(ctx context.Context, e Entry, dest string, progress fu
 	if err != nil {
 		return err
 	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return err
 	}

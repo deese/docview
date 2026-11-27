@@ -207,3 +207,54 @@ func TestNormalizeLinkMode(t *testing.T) {
 		t.Error("an unknown mode must be rejected")
 	}
 }
+
+func TestNormalizeProxy(t *testing.T) {
+	if got := Default().Network.Proxy.Mode; got != ProxySystem {
+		t.Fatalf("the default proxy mode is the system one, got %q", got)
+	}
+	s := Default()
+	s.Network.Proxy.Mode = ""
+	if err := s.Normalize(); err != nil || s.Network.Proxy.Mode != ProxySystem {
+		t.Errorf("an unset mode (older file) becomes system: %q, %v", s.Network.Proxy.Mode, err)
+	}
+	s.Network.Proxy.Mode = "socks"
+	if err := s.Normalize(); err == nil {
+		t.Error("an unknown mode must be rejected")
+	}
+
+	good := func(host string, port int) Settings {
+		s := Default()
+		s.Network.Proxy = Proxy{Mode: ProxyManual, Host: " " + host + " ", Port: port, User: " alice "}
+		return s
+	}
+	for _, host := range []string{"proxy.corp.example", "10.0.0.7", "localhost", "[::1]", "proxy-1"} {
+		s := good(host, 8080)
+		if err := s.Normalize(); err != nil || s.Network.Proxy.Host != host || s.Network.Proxy.User != "alice" {
+			t.Errorf("manual proxy %q must be accepted and trimmed: %+v, %v", host, s.Network.Proxy, err)
+		}
+	}
+	for _, host := range []string{"", "http://proxy", "proxy/path", "user@proxy", "pro xy", "proxy:8080", "-proxy", "proxy.", "a;b"} {
+		s := good(host, 8080)
+		if err := s.Normalize(); err == nil {
+			t.Errorf("manual proxy host %q must be rejected", host)
+		}
+	}
+	for _, port := range []int{0, -1, 65536} {
+		s := good("proxy", port)
+		if err := s.Normalize(); err == nil {
+			t.Errorf("port %d must be rejected", port)
+		}
+	}
+	s = good("proxy", 3128)
+	s.Network.Proxy.User = "al:ice"
+	if err := s.Normalize(); err == nil {
+		t.Error("a colon in the user name would break Basic authentication and must be rejected")
+	}
+
+	// Outside manual mode the manual fields are not validated: they are only remembered.
+	s = Default()
+	s.Network.Proxy = Proxy{Mode: ProxyNone, Host: "not a host", Port: 0}
+	if err := s.Normalize(); err != nil {
+		t.Errorf("the manual fields of an inactive proxy are not checked: %v", err)
+	}
+}

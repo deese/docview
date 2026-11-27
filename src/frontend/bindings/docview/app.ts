@@ -42,6 +42,13 @@ export function ChangeDocsetsDir(dir: string, move: boolean): $CancellablePromis
 }
 
 /**
+ * ClearProxyPassword forgets the stored proxy password.
+ */
+export function ClearProxyPassword(): $CancellablePromise<void> {
+    return $Call.ByID(4242535451);
+}
+
+/**
  * CloseWindow is the close button of the custom title bar. It quits, or hides
  * the window in the tray when the preferences say so.
  */
@@ -167,6 +174,15 @@ export function Search(query: string, limit: number): $CancellablePromise<search
 }
 
 /**
+ * SetProxyPassword stores the proxy password, encrypted with Windows DPAPI so
+ * that the settings file never holds it in clear. The password is never
+ * returned to the interface.
+ */
+export function SetProxyPassword(password: string): $CancellablePromise<void> {
+    return $Call.ByID(88153224, password);
+}
+
+/**
  * Settings returns the user's current preferences.
  */
 export function Settings(): $CancellablePromise<settings$0.Settings> {
@@ -184,11 +200,22 @@ export function StartupQuery(): $CancellablePromise<string> {
 }
 
 /**
+ * TestConnection checks that the catalog can be reached with the current
+ * network settings, so a wrong proxy shows up here instead of in the middle of
+ * a download.
+ */
+export function TestConnection(): $CancellablePromise<$models.ConnectionTest> {
+    return $Call.ByID(1257240193).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
  * Types lists the symbol types of a docset, alphabetically.
  */
 export function Types(id: string): $CancellablePromise<$models.TypeInfo[]> {
     return $Call.ByID(1944031906, id).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
@@ -216,5 +243,6 @@ const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = search$0.Result.createFrom;
 const $$createType5 = $Create.Array($$createType4);
 const $$createType6 = settings$0.Settings.createFrom;
-const $$createType7 = $models.TypeInfo.createFrom;
-const $$createType8 = $Create.Array($$createType7);
+const $$createType7 = $models.ConnectionTest.createFrom;
+const $$createType8 = $models.TypeInfo.createFrom;
+const $$createType9 = $Create.Array($$createType8);

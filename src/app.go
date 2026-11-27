@@ -88,7 +88,7 @@ func NewApp() *App {
 	if dir := prefs.General.DocsetsDir; dir != "" {
 		library = dir
 	}
-	return &App{
+	a := &App{
 		openInBrowser:  openInDesktopBrowser,
 		openInWindow:   openInDocviewWindow,
 		defaultLibrary: defaultLibrary,
@@ -98,6 +98,10 @@ func NewApp() *App {
 		catalog:        catalog.New(filepath.Join(cache, "docview", "catalog.json")),
 		dirs:           []string{library},
 	}
+	if err := a.applyNetwork(prefs.Network.Proxy); err != nil {
+		fmt.Fprintln(os.Stderr, "docview:", err) // the catalog keeps its default connection
+	}
+	return a
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -171,16 +175,23 @@ func (a *App) SaveSettings(s settings.Settings) error {
 	}
 	a.setMu.Lock()
 	defer a.setMu.Unlock()
-	// Apply to the running window first: that is what can fail (a taken
-	// shortcut), and a failure must leave both the window and the file as before.
+	old := a.settings
+	// Apply to the running app first: that is what can fail (an unreadable
+	// proxy password, a shortcut another program owns), and a failure must leave
+	// the app and the file as they were.
+	if err := a.applyNetwork(s.Network.Proxy); err != nil {
+		return err
+	}
 	if a.shell != nil {
 		if err := a.shell.apply(s.General); err != nil {
+			_ = a.applyNetwork(old.Network.Proxy)
 			return err
 		}
 	}
 	if err := settings.Save(a.settingsPath, s); err != nil {
+		_ = a.applyNetwork(old.Network.Proxy) // put everything back as it was
 		if a.shell != nil {
-			_ = a.shell.apply(a.settings.General) // put the window back as it was
+			_ = a.shell.apply(old.General)
 		}
 		return fmt.Errorf("save settings: %w", err)
 	}

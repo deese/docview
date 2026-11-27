@@ -6,5 +6,7 @@ export {
     Fonts,
     General,
     Links,
+    Network,
+    Proxy,
     Settings
 } from "./models.js";
