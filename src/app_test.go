@@ -1,8 +1,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"docview/internal/settings"
 )
 
 func TestQueryFromArgs(t *testing.T) {
@@ -61,5 +65,49 @@ func TestExternalURL(t *testing.T) {
 		if got, err := externalURL(in); err == nil {
 			t.Errorf("externalURL(%q) = %q, want an error", in, got)
 		}
+	}
+}
+
+func TestSettingsPersistAcrossRestarts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	loaded, err := settings.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{settings: loaded, settingsPath: path}
+	if !app.Settings().General.RestoreSession {
+		t.Fatal("a fresh install must restore the session")
+	}
+
+	next := app.Settings()
+	next.General.RestoreSession = false
+	if err := app.SaveSettings(next); err != nil {
+		t.Fatal(err)
+	}
+	if app.Settings().General.RestoreSession {
+		t.Fatal("SaveSettings must apply the new value")
+	}
+
+	reloaded, err := settings.Load(path) // what the next launch would read
+	if err != nil || reloaded.General.RestoreSession {
+		t.Fatalf("the change must survive a restart: %+v, %v", reloaded, err)
+	}
+}
+
+func TestSaveSettingsFailureKeepsPreviousValues(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A path below a regular file cannot be created, so the save must fail.
+	app := &App{settings: settings.Default(), settingsPath: filepath.Join(blocker, "settings.json")}
+	next := settings.Default()
+	next.General.RestoreSession = false
+	if err := app.SaveSettings(next); err == nil {
+		t.Fatal("expected the save to fail")
+	}
+	if !app.Settings().General.RestoreSession {
+		t.Fatal("a failed save must not change the live settings")
 	}
 }

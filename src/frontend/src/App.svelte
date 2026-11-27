@@ -6,9 +6,10 @@
   import type { Result } from '../bindings/docview/internal/search/models'
   import { onEvent } from './events'
   import { typeColors } from './typeColors'
-  import Catalog from './Catalog.svelte'
+  import SettingsDialog from './SettingsDialog.svelte'
   import { loadJSON, saveJSON } from './storage'
   import { listenTransfers, percent, transfers } from './transfers.svelte'
+  import { loadSettings, prefs, type SettingsTab } from './settings.svelte'
 
   type Bookmark = { docset: string; path: string; title: string }
   type SavedSession = { tabs: Bookmark[]; active: number }
@@ -30,7 +31,7 @@
   // Docset the user is waiting on (clicked before it was ready), if any.
   let waitingFor = $state<string | null>(null)
   let error = $state('')
-  let showCatalog = $state(false)
+  let settingsTab = $state<SettingsTab | null>(null) // which tab of the settings dialog is open, if any
   let bookmarks = $state<Bookmark[]>(loadJSON('docview.bookmarks', []))
   // Docsets whose pages are shown with their own colors even in dark mode.
   let originalColors = $state<Record<string, boolean>>(loadJSON('docview.original-colors', {}))
@@ -563,13 +564,14 @@
     else if (key === 'zoomout') stepZoom(-1)
     else if (key === 'zoomreset') zoom = 100
     else if (key === 'f') openFind()
+    else if (key === ',') settingsTab = 'general'
     else if (key === 'back') goHistory(-1)
     else if (key === 'forward') goHistory(1)
     else if (key === 'escape' && findOpen) closeFind()
   }
 
   function handleKeydown(ev: KeyboardEvent) {
-    if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't', 'f'].includes(ev.key.toLowerCase())) {
+    if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't', 'f', ','].includes(ev.key.toLowerCase())) {
       ev.preventDefault()
       handleShortcut(ev.key.toLowerCase())
     } else if ((ev.ctrlKey || ev.metaKey) && ZOOM_KEYS[ev.key]) {
@@ -618,7 +620,9 @@
     Docsets().then(async (d) => {
       docsets = d ?? []
       nativeDark = await NativeDark() // known before any page opens, so none flashes the wrong theme
-      await restoreSession()
+      await loadSettings()
+      if (prefs.current?.general.restoreSession ?? true) await restoreSession()
+      else sessionReady = true
       await openQuery(await StartupQuery())
     })
     const stopQuery = onEvent('open:query', (q: string) => openQuery(q))
@@ -653,9 +657,9 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#if showCatalog}
-  <Catalog {docsets} onclose={() => (showCatalog = false)} oninstalled={refreshDocsets}
-           onupdated={handleDocsetUpdated} onremoved={handleDocsetRemoved} />
+{#if settingsTab}
+  <SettingsDialog {docsets} initialTab={settingsTab} onclose={() => (settingsTab = null)} oninstalled={refreshDocsets}
+                  onupdated={handleDocsetUpdated} onremoved={handleDocsetRemoved} />
 {/if}
 
 <div class="window">
@@ -706,7 +710,8 @@
         <button class="ds tool" class:on={showBookmarks} aria-pressed={showBookmarks} aria-label="Marcadores"
                 title="Marcadores" onclick={() => (showBookmarks = !showBookmarks)}>★</button>
         <button class="ds tool manage" aria-label="Gestionar docsets"
-                title="Instalar, actualizar o desinstalar docsets" onclick={() => (showCatalog = true)}>+</button>
+                title="Instalar, actualizar o desinstalar docsets" onclick={() => (settingsTab = 'docsets')}>+</button>
+        <button class="ds tool" aria-label="Ajustes" title="Ajustes (Ctrl+,)" onclick={() => (settingsTab = 'general')}>&#9881;&#xFE0E;</button>
       </div>
     </nav>
 
@@ -830,13 +835,13 @@
     <span>{activeTab ? docsets.find((d) => d.id === activeTab.docset)?.title : 'Sin documento abierto'}</span>
     {#if activeTransfers.length}
       <span class="preparing" role="status">
-        <button class="link" onclick={() => (showCatalog = true)} title="Ver en el gestor de docsets">{transferLabel}</button>
+        <button class="link" onclick={() => (settingsTab = 'docsets')} title="Ver en el gestor de docsets">{transferLabel}</button>
       </span>
     {:else if preparing.length}
       <span class="preparing" role="status">Preparando {preparingLabel}</span>
     {:else}
       <span>{docsets.length} docsets activos · {totalSymbols.toLocaleString('es-ES')} símbolos ·
-        <button class="link" onclick={() => (showCatalog = true)}>Gestionar docsets</button></span>
+        <button class="link" onclick={() => (settingsTab = 'docsets')}>Gestionar docsets</button></span>
     {/if}
     <span>
       {#if activeTab}

@@ -66,7 +66,7 @@
   });
 
   // Keep the shortcuts working while the documentation has focus.
-  var ctrlKeys = ["k", "w", "t", "f"];
+  var ctrlKeys = ["k", "w", "t", "f", ","];
   var zoomKeys = { "+": "zoomin", "=": "zoomin", Add: "zoomin", "-": "zoomout", _: "zoomout", Subtract: "zoomout", "0": "zoomreset" };
   document.addEventListener("keydown", function (ev) {
     if ((ev.ctrlKey || ev.metaKey) && ctrlKeys.indexOf(ev.key.toLowerCase()) >= 0) {

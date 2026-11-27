@@ -13,6 +13,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as search$0 from "./internal/search/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as settings$0 from "./internal/settings/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -98,11 +101,28 @@ export function Reload(): $CancellablePromise<void> {
 }
 
 /**
+ * SaveSettings stores new preferences. They are written to disk before they
+ * take effect, so a failed save leaves the previous ones in place.
+ */
+export function SaveSettings(s: settings$0.Settings): $CancellablePromise<void> {
+    return $Call.ByID(1949631069, s);
+}
+
+/**
  * Search runs a fuzzy query over all installed docsets.
  */
 export function Search(query: string, limit: number): $CancellablePromise<search$0.Result[]> {
     return $Call.ByID(3097496321, query, limit).then(($result: any) => {
         return $$createType5($result);
+    });
+}
+
+/**
+ * Settings returns the user's current preferences.
+ */
+export function Settings(): $CancellablePromise<settings$0.Settings> {
+    return $Call.ByID(163798416).then(($result: any) => {
+        return $$createType6($result);
     });
 }
 
@@ -119,7 +139,7 @@ export function StartupQuery(): $CancellablePromise<string> {
  */
 export function Types(id: string): $CancellablePromise<$models.TypeInfo[]> {
     return $Call.ByID(1944031906, id).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -146,5 +166,6 @@ const $$createType2 = $models.DocsetInfo.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = search$0.Result.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.TypeInfo.createFrom;
-const $$createType7 = $Create.Array($$createType6);
+const $$createType6 = settings$0.Settings.createFrom;
+const $$createType7 = $models.TypeInfo.createFrom;
+const $$createType8 = $Create.Array($$createType7);

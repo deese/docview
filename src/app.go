@@ -16,6 +16,7 @@ import (
 	"docview/internal/catalog"
 	"docview/internal/docset"
 	"docview/internal/search"
+	"docview/internal/settings"
 )
 
 const defaultResultLimit = 60
@@ -55,15 +56,26 @@ type App struct {
 	installing sync.Map // catalog name -> true while its install runs
 
 	catalog *catalog.Client
+
+	setMu        sync.RWMutex
+	settings     settings.Settings
+	settingsPath string
 }
 
 // NewApp creates the application and locates the docset library folders.
 func NewApp() *App {
 	cache, _ := os.UserCacheDir()   // %LOCALAPPDATA%
 	config, _ := os.UserConfigDir() // %APPDATA%
+	settingsPath := filepath.Join(config, "docview", "settings.json")
+	prefs, err := settings.Load(settingsPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "docview:", err)
+	}
 	return &App{
-		cacheDir: filepath.Join(cache, "docview"),
-		catalog:  catalog.New(filepath.Join(cache, "docview", "catalog.json")),
+		settings:     prefs,
+		settingsPath: settingsPath,
+		cacheDir:     filepath.Join(cache, "docview"),
+		catalog:      catalog.New(filepath.Join(cache, "docview", "catalog.json")),
 		dirs: []string{
 			filepath.Join(config, "docview", "docsets"),
 		},
@@ -124,6 +136,25 @@ func queryFromArgs(args []string) string {
 		}
 	}
 	return strings.TrimSpace(strings.Join(words, " "))
+}
+
+// Settings returns the user's current preferences.
+func (a *App) Settings() settings.Settings {
+	a.setMu.RLock()
+	defer a.setMu.RUnlock()
+	return a.settings
+}
+
+// SaveSettings stores new preferences. They are written to disk before they
+// take effect, so a failed save leaves the previous ones in place.
+func (a *App) SaveSettings(s settings.Settings) error {
+	a.setMu.Lock()
+	defer a.setMu.Unlock()
+	if err := settings.Save(a.settingsPath, s); err != nil {
+		return fmt.Errorf("save settings: %w", err)
+	}
+	a.settings = s
+	return nil
 }
 
 // NativeDark reports whether Chromium's own dark mode darkens documentation

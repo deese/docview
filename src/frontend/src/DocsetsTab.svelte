@@ -4,9 +4,8 @@
   import type { CatalogItem, DocsetInfo } from '../bindings/docview/models'
   import { finished, percent, runInstall, runUpdate, transferErrors, transfers } from './transfers.svelte'
 
-  let { docsets, onclose, oninstalled, onupdated, onremoved }: {
+  let { docsets, oninstalled, onupdated, onremoved }: {
     docsets: DocsetInfo[]
-    onclose: () => void
     oninstalled: () => void
     onupdated: (id: string) => void
     onremoved: (id: string) => void
@@ -110,16 +109,7 @@
   })
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
-
-<div class="backdrop" role="presentation" onclick={onclose}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-label="Docsets" tabindex="-1"
-       onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
-    <header>
-      <h2>Docsets</h2>
-      <button class="close" aria-label="Cerrar" onclick={onclose}>&#10005;</button>
-    </header>
-
+<div class="docsets-tab">
     <div class="views" role="tablist">
       <button role="tab" aria-selected={view === 'catalog'} class:on={view === 'catalog'} onclick={() => (view = 'catalog')}>Catálogo</button>
       <button role="tab" aria-selected={view === 'installed'} class:on={view === 'installed'} onclick={() => (view = 'installed')}>Instalados ({docsets.length})</button>
@@ -209,18 +199,10 @@
       </ul>
     {/if}
     {/if}
-  </div>
 </div>
 
 <style>
-  /* The single row is pinned to the window height. With an auto row it grew to
-     the full list height and centered the dialog far below the viewport. */
-  .backdrop { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(3px); }
-  .dialog { width: min(640px, 100%); max-height: min(720px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 18px; background: var(--win); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .5); }
-  header { display: flex; align-items: center; justify-content: space-between; }
-  h2 { margin: 0; font-size: 16px; font-weight: 600; }
-  .close { background: none; border: 0; color: var(--muted); width: 28px; height: 28px; border-radius: 6px; }
-  .close:hover { background: var(--line); color: var(--fg); }
+  .docsets-tab { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; }
   input { height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--win); outline: 0; user-select: text; }
   input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .count, .note { margin: 0; font-size: 12px; color: var(--muted); }
