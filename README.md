@@ -2,7 +2,7 @@
 
 An offline documentation browser for Windows, compatible with [Dash](https://kapeli.com/dash) docsets. It aims to do what [Zeal](https://zealdocs.org) does, with a faster search and a modern interface.
 
-Built with Go and [Wails](https://wails.io) (WebView2), with a Svelte frontend. Windows only.
+Built with Go and [Wails v3](https://wails.io) (WebView2), with a Svelte frontend. Windows only.
 
 ## Status
 
@@ -14,7 +14,7 @@ Early and used by one person. It works for browsing and searching docsets, but t
 - Scope a search to one docset with a prefix, for example `py:split`, `tf:aws_s3_bucket` or `go:Println`.
 - Browse a docset by type, like Zeal and Dash: click its icon in the left bar to list its types, then expand one.
 - Tabs. Each tab remembers its query, scope, expanded types, selection and scroll position.
-- Dark and light themes that follow the system. Pages are inverted generically for dark mode, so some docsets may look odd.
+- Dark and light themes that follow the system. In dark mode the documentation is darkened by Chromium's own dark mode, which keeps ClearType text and a soft `#121212` background. A status bar button shows a docset in its original colors. Set `DOCVIEW_NATIVE_DARK=0` to fall back to a generic CSS inversion if a docset looks wrong.
 - Reads both Dash index formats (`searchIndex` and Core Data) and tarix-packed docsets.
 - Installs docsets from the official catalog, the same index and mirrors Zeal uses.
 
@@ -42,17 +42,26 @@ Download `docview-<version>-windows-amd64.exe` (or the `.zip`) from the [release
 
 ## Build from source
 
-Requirements: Go 1.26, Node 22 and the Wails CLI v2.17.1.
+Requirements: Go 1.26, Node 22 and the Wails v3 CLI (`wails3`), which is only used to generate the Windows icon resource and the frontend bindings. From a Bash shell with `make`:
 
 ```
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+make wails-cli   # go install wails3 v3.1.0
+make ci          # npm ci, type-check, go vet, go test, build
+```
+
+Without `make`, the steps are:
+
+```
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 cd src/frontend
 npm ci
+npm run build
 cd ..
-wails build
+wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out wails_windows_amd64.syso
+go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o build/bin/docview.exe .
 ```
 
-The executable is written to `src/build/bin/docview.exe`. For live development run `wails dev` inside `src`.
+The executable is written to `src/build/bin/docview.exe`. After changing a bound Go method, run `make bindings` to regenerate `src/frontend/bindings`. There is no live-reload dev mode yet.
 
 The frontend must be built before `go vet` or `go test` will compile, because `main.go` embeds `frontend/dist`.
 
