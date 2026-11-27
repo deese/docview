@@ -87,6 +87,12 @@ export class Fonts {
  */
 export class General {
     /**
+     * Language is the interface language: the code of a locale file (en, es...).
+     * Normalize guarantees a well-formed code; one without a locale file shows English.
+     */
+    "language": string;
+
+    /**
      * RestoreSession reopens the tabs of the previous run at startup.
      */
     "restoreSession": boolean;
@@ -122,6 +128,9 @@ export class General {
 
     /** Creates a new General instance. */
     constructor($$source: Partial<General> = {}) {
+        if (!("language" in $$source)) {
+            this["language"] = "";
+        }
         if (!("restoreSession" in $$source)) {
             this["restoreSession"] = false;
         }

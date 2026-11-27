@@ -1,18 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { ClearProxyPassword, SetProxyPassword, TestConnection } from '../bindings/docview/app'
+  import { tr, type Key } from './i18n.svelte'
   import { loadSettings, prefs, updateSettings } from './settings.svelte'
 
   type Mode = 'none' | 'system' | 'manual'
 
-  const MODES: { id: Mode; title: string; hint: string }[] = [
-    { id: 'none', title: 'Sin proxy', hint: 'Conecta directamente.' },
-    {
-      id: 'system',
-      title: 'Proxy del sistema',
-      hint: 'Usa HTTP_PROXY, HTTPS_PROXY y NO_PROXY y el proxy fijo de Windows. No admite scripts PAC (proxy.pac) ni WPAD.',
-    },
-    { id: 'manual', title: 'Proxy manual', hint: 'Un proxy HTTP con la dirección que indiques; la autenticación es Basic.' },
+  const MODES: { id: Mode; title: Key; hint: Key }[] = [
+    { id: 'none', title: 'network.none.title', hint: 'network.none.hint' },
+    { id: 'system', title: 'network.system.title', hint: 'network.system.hint' },
+    { id: 'manual', title: 'network.manual.title', hint: 'network.manual.hint' },
   ]
 
   // The form is edited freely and only saved with the button: the host, port
@@ -54,7 +51,7 @@
   const apply = () =>
     run(async () => {
       const portNumber = port.trim() === '' ? 0 : Number(port)
-      if (!Number.isInteger(portNumber)) throw new Error('El puerto debe ser un número entero.')
+      if (!Number.isInteger(portNumber)) throw new Error(tr('network.portInvalid'))
       await updateSettings((s) => {
         s.network.proxy.mode = mode
         s.network.proxy.host = host.trim()
@@ -66,36 +63,36 @@
         password = ''
         await loadSettings() // Go stored the encrypted password; do not keep a stale copy
       }
-      note = 'Guardado.'
+      note = tr('network.saved')
     })
 
   const forgetPassword = () =>
     run(async () => {
       await ClearProxyPassword()
       await loadSettings()
-      note = 'Contraseña olvidada.'
+      note = tr('network.forgotten')
     })
 
   const test = () =>
     run(async () => {
       const r = await TestConnection()
-      note = `Conexión correcta con ${r.host} (${r.millis} ms).`
+      note = tr('network.connected', { host: r.host, ms: r.millis })
     })
 </script>
 
 <div class="network">
   <p class="hint">
-    Solo afecta al catálogo y a la descarga de docsets: la documentación es local y no usa la red.
+    {tr('network.hint')}
   </p>
 
   <fieldset class="modes" disabled={busy}>
-    <legend><strong>Proxy</strong></legend>
+    <legend><strong>{tr('network.proxy')}</strong></legend>
     {#each MODES as m (m.id)}
       <label class="choice">
         <input type="radio" name="proxy-mode" checked={mode === m.id} onchange={() => (mode = m.id)} />
         <span>
-          {m.title}
-          <small>{m.hint}</small>
+          {tr(m.title)}
+          <small>{tr(m.hint)}</small>
         </span>
       </label>
     {/each}
@@ -103,25 +100,25 @@
 
   <fieldset class="manual" disabled={busy || mode !== 'manual'}>
     <div class="grid">
-      <label for="proxy-host">Servidor</label>
-      <input id="proxy-host" bind:value={host} placeholder="proxy.empresa.com" autocomplete="off" spellcheck="false" />
-      <label for="proxy-port">Puerto</label>
+      <label for="proxy-host">{tr('network.host')}</label>
+      <input id="proxy-host" bind:value={host} placeholder={tr('network.hostPlaceholder')} autocomplete="off" spellcheck="false" />
+      <label for="proxy-port">{tr('network.port')}</label>
       <input id="proxy-port" class="short" bind:value={port} inputmode="numeric" placeholder="8080" autocomplete="off" />
-      <label for="proxy-user">Usuario</label>
-      <input id="proxy-user" bind:value={user} placeholder="(sin autenticación)" autocomplete="off" spellcheck="false" />
-      <label for="proxy-password">Contraseña</label>
+      <label for="proxy-user">{tr('network.user')}</label>
+      <input id="proxy-user" bind:value={user} placeholder={tr('network.userPlaceholder')} autocomplete="off" spellcheck="false" />
+      <label for="proxy-password">{tr('network.password')}</label>
       <input id="proxy-password" type="password" bind:value={password} autocomplete="new-password"
-             placeholder={hasPassword ? '(guardada; escribe para cambiarla)' : ''} />
+             placeholder={hasPassword ? tr('network.passwordSaved') : ''} />
     </div>
-    <small>La contraseña se guarda cifrada con Windows y nunca vuelve a mostrarse.</small>
+    <small>{tr('network.passwordNote')}</small>
   </fieldset>
 
   <div class="actions">
-    <button class="primary" onclick={apply} disabled={busy}>Guardar</button>
-    <button onclick={test} disabled={busy}>Probar conexión</button>
+    <button class="primary" onclick={apply} disabled={busy}>{tr('network.save')}</button>
+    <button onclick={test} disabled={busy}>{tr('network.test')}</button>
     <!-- Outside the manual block on purpose: a stored secret must be deletable whatever the mode. -->
-    {#if hasPassword}<button onclick={forgetPassword} disabled={busy}>Olvidar la contraseña guardada</button>{/if}
-    <small>«Probar» usa lo último que guardaste.</small>
+    {#if hasPassword}<button onclick={forgetPassword} disabled={busy}>{tr('network.forget')}</button>{/if}
+    <small>{tr('network.testNote')}</small>
   </div>
 
   {#if note}<p class="note" role="status">{note}</p>{/if}

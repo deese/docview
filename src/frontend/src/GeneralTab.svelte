@@ -2,23 +2,24 @@
   import { onMount } from 'svelte'
   import { ChangeDocsetsDir, DefaultDocsetsDir, DocsetsDir, PickFolder } from '../bindings/docview/app'
   import { onEvent } from './events'
+  import { languages, tr, type Key } from './i18n.svelte'
   import { loadSettings, prefs, updateSettings } from './settings.svelte'
 
   let { onlibrarychanged }: { onlibrarychanged: () => void } = $props()
 
   type Flag = 'restoreSession' | 'startMinimized' | 'tray' | 'closeToTray'
 
-  const FLAGS: { id: Flag; title: string; hint: string }[] = [
-    { id: 'restoreSession', title: 'Reabrir las pestañas al iniciar', hint: 'Vuelve a abrir las páginas que tenías abiertas la última vez.' },
-    { id: 'startMinimized', title: 'Iniciar minimizada', hint: 'Arranca sin mostrar la ventana. Con el icono de la bandeja activado se queda oculta en él.' },
-    { id: 'tray', title: 'Mostrar un icono en la bandeja del sistema', hint: 'Clic para mostrar u ocultar la ventana; clic derecho para el menú.' },
-    { id: 'closeToTray', title: 'Cerrar a la bandeja', hint: 'El botón de cerrar oculta la ventana en lugar de salir. Necesita el icono de la bandeja.' },
+  const FLAGS: { id: Flag; title: Key; hint: Key }[] = [
+    { id: 'restoreSession', title: 'general.restoreSession.title', hint: 'general.restoreSession.hint' },
+    { id: 'startMinimized', title: 'general.startMinimized.title', hint: 'general.startMinimized.hint' },
+    { id: 'tray', title: 'general.tray.title', hint: 'general.tray.hint' },
+    { id: 'closeToTray', title: 'general.closeToTray.title', hint: 'general.closeToTray.hint' },
   ]
 
-  const LINK_MODES: { id: 'ask' | 'browser' | 'docview'; title: string }[] = [
-    { id: 'ask', title: 'Preguntar cada vez' },
-    { id: 'browser', title: 'Abrir en el navegador del sistema' },
-    { id: 'docview', title: 'Abrir en una ventana de docview' },
+  const LINK_MODES: { id: 'ask' | 'browser' | 'docview'; title: Key }[] = [
+    { id: 'ask', title: 'general.links.ask' },
+    { id: 'browser', title: 'general.links.browser' },
+    { id: 'docview', title: 'general.links.docview' },
   ]
 
   let error = $state('')
@@ -28,6 +29,17 @@
     try {
       await updateSettings((s) => (s.links.mode = mode))
     } catch (e) {
+      error = String(e)
+    }
+  }
+
+  async function setLanguageChoice(select: HTMLSelectElement) {
+    const code = select.value
+    error = ''
+    try {
+      await updateSettings((s) => (s.general.language = code))
+    } catch (e) {
+      select.value = prefs.current?.general.language ?? 'en' // keep showing what is actually saved
       error = String(e)
     }
   }
@@ -78,7 +90,7 @@
     const modifiers = [ev.ctrlKey && 'Ctrl', ev.altKey && 'Alt', ev.shiftKey && 'Shift', ev.metaKey && 'Super'].filter(Boolean)
     if (!key || !modifiers.length) {
       // A bare key would take over typing in every program.
-      error = 'Usa al menos un modificador (Ctrl, Alt, Mayús) con una letra, un número, Espacio o una tecla F.'
+      error = tr('general.shortcut.needModifier')
       return
     }
     saveShortcut([...modifiers, key].join('+'))
@@ -97,14 +109,14 @@
     DocsetsDir().then((dir) => (library = dir))
     DefaultDocsetsDir().then((dir) => (defaultLibrary = dir))
     return onEvent<{ done: number; total: number; name: string }>('library:move', (p) => {
-      progress = p.name ? `Moviendo ${p.name} (${p.done + 1} de ${p.total})…` : ''
+      progress = p.name ? tr('general.library.moving', { name: p.name, current: p.done + 1, total: p.total }) : ''
     })
   })
 
   async function chooseFolder() {
     error = ''
     try {
-      const dir = await PickFolder('Elige la carpeta de docsets')
+      const dir = await PickFolder(tr('general.library.pick'))
       if (dir) picked = dir
     } catch (e) {
       error = String(e)
@@ -136,8 +148,8 @@
       <input type="checkbox" checked={flag(f.id)} disabled={f.id === 'closeToTray' && !flag('tray')}
              onchange={(e) => setFlag(e.currentTarget, f.id)} />
       <span>
-        <strong>{f.title}</strong>
-        <small>{f.hint}</small>
+        <strong>{tr(f.title)}</strong>
+        <small>{tr(f.hint)}</small>
       </span>
     </label>
   {/each}
@@ -145,12 +157,12 @@
   <div class="row shortcut">
     <span class="spacer"></span>
     <div>
-      <label for="shortcut"><strong>Atajo global para mostrar u ocultar la ventana</strong></label>
-      <small>Funciona desde cualquier programa. Haz clic en el campo y pulsa la combinación; Retroceso la quita.</small>
+      <label for="language"><strong>{tr('general.language.title')}</strong></label>
+      <small>{tr('general.language.hint')}</small>
       <div class="field">
-        <input id="shortcut" readonly placeholder="Sin atajo" value={prefs.current?.general.globalShortcut ?? ''}
-               onkeydown={captureShortcut} />
-        <button onclick={() => saveShortcut('')} disabled={!prefs.current?.general.globalShortcut}>Quitar</button>
+        <select id="language" value={prefs.current?.general.language ?? 'en'} onchange={(e) => setLanguageChoice(e.currentTarget)}>
+          {#each languages as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
+        </select>
       </div>
     </div>
   </div>
@@ -158,24 +170,37 @@
   <div class="row shortcut">
     <span class="spacer"></span>
     <div>
-      <label for="library"><strong>Carpeta de docsets</strong></label>
-      <small>Donde se instalan y desde donde se leen los docsets.</small>
+      <label for="shortcut"><strong>{tr('general.shortcut.title')}</strong></label>
+      <small>{tr('general.shortcut.hint')}</small>
+      <div class="field">
+        <input id="shortcut" readonly placeholder={tr('general.shortcut.none')} value={prefs.current?.general.globalShortcut ?? ''}
+               onkeydown={captureShortcut} />
+        <button onclick={() => saveShortcut('')} disabled={!prefs.current?.general.globalShortcut}>{tr('general.shortcut.clear')}</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="row shortcut">
+    <span class="spacer"></span>
+    <div>
+      <label for="library"><strong>{tr('general.library.title')}</strong></label>
+      <small>{tr('general.library.hint')}</small>
       <div class="field">
         <input id="library" class="path" readonly value={library} title={library} />
-        <button onclick={chooseFolder} disabled={working}>Cambiar…</button>
+        <button onclick={chooseFolder} disabled={working}>{tr('general.library.change')}</button>
         {#if defaultLibrary && library !== defaultLibrary}
-          <button onclick={() => (picked = '')} disabled={working}>Predeterminada</button>
+          <button onclick={() => (picked = '')} disabled={working}>{tr('general.library.default')}</button>
         {/if}
       </div>
       {#if picked !== null}
-        <div class="confirm" role="group" aria-label="Confirmar cambio de carpeta">
-          <p>{picked === '' ? `Volver a la carpeta predeterminada: ${defaultLibrary}` : `Nueva carpeta: ${picked}`}</p>
+        <div class="confirm" role="group" aria-label={tr('general.library.confirmLabel')}>
+          <p>{picked === '' ? tr('general.library.backToDefault', { path: defaultLibrary }) : tr('general.library.newFolder', { path: picked })}</p>
           <div class="buttons">
-            <button class="primary" onclick={() => applyFolder(picked ?? '', true)} disabled={working}>Mover los docsets y usarla</button>
-            <button onclick={() => applyFolder(picked ?? '', false)} disabled={working}>Usarla sin mover</button>
-            <button onclick={() => (picked = null)} disabled={working}>Cancelar</button>
+            <button class="primary" onclick={() => applyFolder(picked ?? '', true)} disabled={working}>{tr('general.library.moveAndUse')}</button>
+            <button onclick={() => applyFolder(picked ?? '', false)} disabled={working}>{tr('general.library.useWithoutMoving')}</button>
+            <button onclick={() => (picked = null)} disabled={working}>{tr('common.cancel')}</button>
           </div>
-          <small>«Sin mover» deja los docsets actuales donde están y docview dejará de verlos. Mover puede tardar si la carpeta nueva está en otro disco.</small>
+          <small>{tr('general.library.note')}</small>
           {#if progress}<p class="progress" role="status">{progress}</p>{/if}
         </div>
       {/if}
@@ -183,12 +208,12 @@
   </div>
 
   <fieldset class="links">
-    <legend><strong>Enlaces a otras webs</strong></legend>
-    <small>Qué hacer al pulsar, en una página de documentación, un enlace que lleva fuera de ella.</small>
+    <legend><strong>{tr('general.links.title')}</strong></legend>
+    <small>{tr('general.links.hint')}</small>
     {#each LINK_MODES as m (m.id)}
       <label class="choice">
         <input type="radio" name="link-mode" checked={prefs.current?.links.mode === m.id} onchange={() => setLinkMode(m.id)} />
-        {m.title}
+        {tr(m.title)}
       </label>
     {/each}
   </fieldset>
@@ -208,6 +233,8 @@
   .field input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--win); outline: 0; cursor: pointer; font-family: var(--font-code); }
   .field input.path { cursor: default; font-size: 12px; text-overflow: ellipsis; user-select: text; }
   .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field select { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--win); color: var(--fg); outline: 0; }
+  .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .field button, .buttons button { padding: 0 14px; height: 32px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); white-space: nowrap; }
   .field button:hover:not(:disabled), .buttons button:hover:not(:disabled) { color: var(--fg); background: var(--line); }
   .field button:disabled, .buttons button:disabled { opacity: .5; }

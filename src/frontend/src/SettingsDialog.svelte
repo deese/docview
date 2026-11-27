@@ -4,6 +4,7 @@
   import FontsTab from './FontsTab.svelte'
   import GeneralTab from './GeneralTab.svelte'
   import NetworkTab from './NetworkTab.svelte'
+  import { tr, type Key } from './i18n.svelte'
   import type { SettingsTab } from './settings.svelte'
 
   let { docsets, initialTab, onclose, oninstalled, onupdated, onremoved, onlibrarychanged }: {
@@ -16,11 +17,11 @@
     onlibrarychanged: () => void
   } = $props()
 
-  const TABS: { id: SettingsTab; label: string }[] = [
-    { id: 'docsets', label: 'Docsets' },
-    { id: 'general', label: 'General' },
-    { id: 'fonts', label: 'Fuentes' },
-    { id: 'network', label: 'Red' },
+  const TABS: { id: SettingsTab; label: Key }[] = [
+    { id: 'docsets', label: 'settings.tab.docsets' },
+    { id: 'general', label: 'settings.tab.general' },
+    { id: 'fonts', label: 'settings.tab.fonts' },
+    { id: 'network', label: 'settings.tab.network' },
   ]
 
   // The dialog opens on the tab that was asked for and the user can move freely afterwards.
@@ -31,16 +32,16 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
 
 <div class="backdrop" role="presentation" onclick={onclose}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-label="Ajustes" tabindex="-1"
+  <div class="dialog" role="dialog" aria-modal="true" aria-label={tr('settings.title')} tabindex="-1"
        onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
     <header>
-      <h2>Ajustes</h2>
-      <button class="close" aria-label="Cerrar" onclick={onclose}>&#10005;</button>
+      <h2>{tr('settings.title')}</h2>
+      <button class="close" aria-label={tr('common.close')} onclick={onclose}>&#10005;</button>
     </header>
 
     <div class="tabs" role="tablist">
       {#each TABS as t (t.id)}
-        <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => (tab = t.id)}>{t.label}</button>
+        <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => (tab = t.id)}>{tr(t.label)}</button>
       {/each}
     </div>
 

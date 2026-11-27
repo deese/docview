@@ -258,3 +258,34 @@ func TestNormalizeProxy(t *testing.T) {
 		t.Errorf("the manual fields of an inactive proxy are not checked: %v", err)
 	}
 }
+
+func TestLanguageDefaultsToEnglishAndIsValidated(t *testing.T) {
+	if Default().General.Language != "en" {
+		t.Fatalf("a fresh install must start in English, got %q", Default().General.Language)
+	}
+	for in, want := range map[string]string{"": "en", " ES ": "es", "pt-br": "pt-br", "en": "en"} {
+		s := Default()
+		s.General.Language = in
+		if err := s.Normalize(); err != nil || s.General.Language != want {
+			t.Errorf("Normalize(%q) = %q, %v; want %q", in, s.General.Language, err, want)
+		}
+	}
+	for _, bad := range []string{"../es", "e", "english!", "es/../x", "en_US"} {
+		s := Default()
+		s.General.Language = bad
+		if err := s.Normalize(); err == nil {
+			t.Errorf("Normalize(%q) accepted a malformed language code", bad)
+		}
+	}
+}
+
+func TestLoadKeepsEnglishForOldSettingsFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"general":{"restoreSession":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || got.General.Language != "en" {
+		t.Fatalf("Load = %q, %v; an old file without a language must give English", got.General.Language, err)
+	}
+}

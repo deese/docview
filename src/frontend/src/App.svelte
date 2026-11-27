@@ -13,6 +13,7 @@
   import { loadSettings, prefs, type SettingsTab } from './settings.svelte'
   import { resolveFonts } from './fonts'
   import { PanelSize } from './panelSize.svelte'
+  import { formatNumber, setLanguage, tr, trn } from './i18n.svelte'
 
   type Bookmark = { docset: string; path: string; title: string }
   type SavedSession = { tabs: Bookmark[]; active: number }
@@ -271,6 +272,11 @@
   })
 
   $effect(() => saveJSON('docview.original-colors', $state.snapshot(originalColors)))
+
+  // The saved setting decides the language; until it loads, the one remembered from last time shows.
+  $effect(() => {
+    if (prefs.current) setLanguage(prefs.current.general.language)
+  })
 
   function toggleOriginalColors() {
     if (!activeTab) return
@@ -683,13 +689,16 @@
     activeTransfers
       .map(([name, t]) => {
         const pct = percent(name)
-        return `${t.kind === 'update' ? 'Actualizando' : 'Instalando'} ${t.title}${pct === null ? '…' : ` ${pct} %`}`
+        const key = t.kind === 'update'
+          ? (pct === null ? 'transfer.updating' : 'transfer.updatingPct')
+          : (pct === null ? 'transfer.installing' : 'transfer.installingPct')
+        return tr(key, { title: t.title, pct: pct ?? 0 })
       })
       .join(' · '),
   )
   const preparing = $derived(Object.entries(progress))
   const preparingLabel = $derived(
-    preparing.map(([id, files]) => `${titleOf(id)} (${files.toLocaleString('es-ES')} archivos)`).join(' · '),
+    preparing.map(([id, files]) => tr('status.preparingItem', { title: titleOf(id), files: trn('files.count', files) })).join(' · '),
   )
 </script>
 
@@ -707,10 +716,10 @@
 <div class="window">
   <header class="titlebar" style="--wails-draggable: drag" ondblclick={() => Window.ToggleMaximise()} role="presentation">
     <div class="histctl" style="--wails-draggable: no-drag" ondblclick={(e) => e.stopPropagation()} role="presentation">
-      <button aria-label="Atrás" title="Atrás (Alt+←)" disabled={!activeTab} onclick={() => goHistory(-1)}>&#8592;</button>
-      <button aria-label="Adelante" title="Adelante (Alt+→)" disabled={!activeTab} onclick={() => goHistory(1)}>&#8594;</button>
-      <button class="star" class:on={bookmarked} aria-label={bookmarked ? 'Quitar marcador' : 'Añadir marcador'} aria-pressed={bookmarked}
-              title={bookmarked ? 'Quitar marcador' : 'Añadir marcador'} disabled={!activeTab} onclick={toggleBookmark}>{bookmarked ? '★' : '☆'}</button>
+      <button aria-label={tr('nav.back')} title={tr('nav.backTitle')} disabled={!activeTab} onclick={() => goHistory(-1)}>&#8592;</button>
+      <button aria-label={tr('nav.forward')} title={tr('nav.forwardTitle')} disabled={!activeTab} onclick={() => goHistory(1)}>&#8594;</button>
+      <button class="star" class:on={bookmarked} aria-label={tr(bookmarked ? 'bookmark.remove' : 'bookmark.add')} aria-pressed={bookmarked}
+              title={tr(bookmarked ? 'bookmark.remove' : 'bookmark.add')} disabled={!activeTab} onclick={toggleBookmark}>{bookmarked ? '★' : '☆'}</button>
     </div>
     <div class="tabs" role="tablist" onwheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
       {#each tabs as t (t.id)}
@@ -719,26 +728,26 @@
              onkeydown={(e) => e.key === 'Enter' && selectTab(t.id)}>
           <span class="dot"></span>
           <span class="label">{tabLabel(t)}</span>
-          <button class="x" aria-label="Cerrar pestaña" onclick={(e) => { e.stopPropagation(); closeTab(t.id) }}>×</button>
+          <button class="x" aria-label={tr('tab.close')} onclick={(e) => { e.stopPropagation(); closeTab(t.id) }}>×</button>
         </div>
       {/each}
-      <button class="plus" aria-label="Nueva pestaña" title="Nueva pestaña (Ctrl+T)" onclick={newTab} ondblclick={(e) => e.stopPropagation()}>+</button>
+      <button class="plus" aria-label={tr('tab.new')} title={tr('tab.newTitle')} onclick={newTab} ondblclick={(e) => e.stopPropagation()}>+</button>
     </div>
     <div class="drag-gap"></div>
     <div class="winctl" style="--wails-draggable: no-drag" ondblclick={(e) => e.stopPropagation()} role="presentation">
-      <button aria-label="Minimizar" onclick={() => Window.Minimise()}>&#8212;</button>
-      <button aria-label="Maximizar" onclick={() => Window.ToggleMaximise()}>&#9633;</button>
-      <button class="close" aria-label="Cerrar" onclick={() => CloseWindow()}>&#10005;</button>
+      <button aria-label={tr('window.minimize')} onclick={() => Window.Minimise()}>&#8212;</button>
+      <button aria-label={tr('window.maximize')} onclick={() => Window.ToggleMaximise()}>&#9633;</button>
+      <button class="close" aria-label={tr('common.close')} onclick={() => CloseWindow()}>&#10005;</button>
     </div>
   </header>
 
   <div class="app" class:resizing={navPanel.resizing || outlinePanel.resizing} bind:this={appEl}
        style:--nav-w="{navPanel.width}px" style:--outline-w="{outlinePanel.width}px">
-    <nav class="rail" aria-label="Docsets">
+    <nav class="rail" aria-label={tr('rail.label')}>
       <div class="rail-list">
         {#each docsets as d (d.id)}
           <button class="ds" class:on={scope === d.id} class:busy={d.id in progress}
-                  title={d.id in progress ? `${d.title} (preparando…)` : d.title}
+                  title={d.id in progress ? tr('rail.preparing', { title: d.title }) : d.title}
                   onclick={() => selectDocset(d.id)}>
             {#if d.hasIcon}
               <img src={`/_icon/${d.id}`} alt="" draggable="false" />
@@ -750,11 +759,11 @@
       </div>
       <!-- Pinned outside the scrolling list so they are always reachable. -->
       <div class="rail-tools">
-        <button class="ds tool" class:on={showBookmarks} aria-pressed={showBookmarks} aria-label="Marcadores"
-                title="Marcadores" onclick={() => (showBookmarks = !showBookmarks)}>★</button>
-        <button class="ds tool manage" aria-label="Gestionar docsets"
-                title="Instalar, actualizar o desinstalar docsets" onclick={() => (settingsTab = 'docsets')}>+</button>
-        <button class="ds tool" aria-label="Ajustes" title="Ajustes (Ctrl+,)" onclick={() => (settingsTab = 'general')}>&#9881;&#xFE0E;</button>
+        <button class="ds tool" class:on={showBookmarks} aria-pressed={showBookmarks} aria-label={tr('rail.bookmarks')}
+                title={tr('rail.bookmarks')} onclick={() => (showBookmarks = !showBookmarks)}>★</button>
+        <button class="ds tool manage" aria-label={tr('rail.manage')}
+                title={tr('rail.manageTitle')} onclick={() => (settingsTab = 'docsets')}>+</button>
+        <button class="ds tool" aria-label={tr('rail.settings')} title={tr('rail.settingsTitle')} onclick={() => (settingsTab = 'general')}>&#9881;&#xFE0E;</button>
       </div>
     </nav>
 
@@ -762,20 +771,20 @@
       <div class="field">
         <span class="glass" aria-hidden="true">&#9906;</span>
         <input id="q" bind:this={searchInput} bind:value={query} onkeydown={handleSearchKey}
-               placeholder={scope ? `Buscar en ${docsets.find((d) => d.id === scope)?.title}` : 'Buscar en todos los docsets'}
-               aria-label="Buscar" autocomplete="off" spellcheck="false" />
+               placeholder={scope ? tr('search.inScope', { docset: docsets.find((d) => d.id === scope)?.title ?? '' }) : tr('search.inAll')}
+               aria-label={tr('search.label')} autocomplete="off" spellcheck="false" />
         <kbd>Ctrl</kbd><kbd>K</kbd>
       </div>
       <div class="count">
         {#if query.trim()}
-          <span>{results.length} resultados</span><span>{searchMs} ms</span>
+          <span>{trn('search.results', results.length)}</span><span>{searchMs} ms</span>
         {:else}
-          <span>{docsets.length} docsets · {totalSymbols.toLocaleString('es-ES')} símbolos</span>
+          <span>{trn('docsets.count', docsets.length)} · {trn('symbols.count', totalSymbols)}</span>
         {/if}
       </div>
       {#if showingBookmarks}
         <ul class="results">
-          <li class="head">Marcadores</li>
+          <li class="head">{tr('bookmarks.title')}</li>
           {#each visibleBookmarks as b (b.docset + '\u0000' + b.path)}
             <li class="res bm" role="option" aria-selected={false} onclick={() => openPath(b.docset, b.path, b.title, false)} onkeydown={() => {}}>
               <span class="star on">★</span>
@@ -783,7 +792,7 @@
               <span class="src">{titleOf(b.docset).replace(/\s*\(.*\)$/, '')}</span>
             </li>
           {:else}
-            <li class="empty">Aún no hay marcadores. Abre una página y pulsa ☆ en la barra superior.</li>
+            <li class="empty">{tr('bookmarks.empty')}</li>
           {/each}
         </ul>
       {:else if browsing}
@@ -793,7 +802,7 @@
               <span class="chev" class:open={openTypes[t.type]}>&#9656;</span>
               <span class="badge" style={badgeStyle(t.type)}>{badgeLetter(t.type)}</span>
               <span class="tname">{t.type}</span>
-              <span class="n">{t.count.toLocaleString('es-ES')}</span>
+              <span class="n">{formatNumber(t.count)}</span>
             </button>
             {#if openTypes[t.type]}
               {#each entriesCache[entryKey(scope ?? '', t.type)] ?? [] as r (r.path + r.name)}
@@ -803,11 +812,11 @@
                   <span class="name">{r.name}</span>
                 </div>
               {:else}
-                <div class="loading">Cargando…</div>
+                <div class="loading">{tr('browse.loading')}</div>
               {/each}
             {/if}
           {:else}
-            <div class="loading">Cargando tipos…</div>
+            <div class="loading">{tr('browse.loadingTypes')}</div>
           {/each}
         </div>
       {:else}
@@ -821,7 +830,7 @@
           </li>
         {/each}
         {#if query.trim() && !results.length}
-          <li class="empty">Sin resultados para «{query.trim()}»</li>
+          <li class="empty">{tr('search.none', { query: query.trim() })}</li>
         {/if}
       </ul>
       {/if}
@@ -837,42 +846,42 @@
       {#if findOpen && activeTab}
         <div class="findbar" role="search">
           <input bind:this={findInput} bind:value={findText} oninput={() => updateFind(true)} onkeydown={handleFindKey}
-                 placeholder="Buscar en la página" aria-label="Buscar en la página" autocomplete="off" spellcheck="false" />
-          <span class="n">{findText ? `${findCount} coincidencias` : ''}</span>
-          <button aria-label="Anterior" title="Anterior (Mayús+Enter)" onclick={() => updateFind(true, true)}>&#8593;</button>
-          <button aria-label="Siguiente" title="Siguiente (Enter)" onclick={() => updateFind(true)}>&#8595;</button>
-          <button aria-label="Cerrar búsqueda" title="Cerrar (Esc)" onclick={closeFind}>&#10005;</button>
+                 placeholder={tr('find.placeholder')} aria-label={tr('find.placeholder')} autocomplete="off" spellcheck="false" />
+          <span class="n">{findText ? trn('find.matches', findCount) : ''}</span>
+          <button aria-label={tr('find.previous')} title={tr('find.previousTitle')} onclick={() => updateFind(true, true)}>&#8593;</button>
+          <button aria-label={tr('find.next')} title={tr('find.nextTitle')} onclick={() => updateFind(true)}>&#8595;</button>
+          <button aria-label={tr('find.close')} title={tr('find.closeTitle')} onclick={closeFind}>&#10005;</button>
         </div>
       {/if}
       {#if !activeTab}
         <div class="welcome">
           <h1>Docview</h1>
-          <p>Escribe para buscar. <kbd>↑</kbd> <kbd>↓</kbd> navegan, <kbd>Enter</kbd> abre, <kbd>Ctrl</kbd> + <kbd>Enter</kbd> abre en una pestaña nueva.</p>
+          <p>{tr('welcome.type')} <kbd>↑</kbd> <kbd>↓</kbd> {tr('welcome.navigate')}, <kbd>Enter</kbd> {tr('welcome.open')}, <kbd>Ctrl</kbd> + <kbd>Enter</kbd> {tr('welcome.openInNewTab')}.</p>
           {#if !docsets.length}
-            <p class="hint">No se ha encontrado ningún docset. Copia carpetas <code>.docset</code> a <code>%APPDATA%\docview\docsets</code>.</p>
+            <p class="hint">{tr('welcome.noDocsets')} <code>.docset</code> {tr('welcome.noDocsetsFolders')} <code>%APPDATA%\docview\docsets</code>.</p>
           {/if}
         </div>
       {/if}
       {#if waitingFor}
         <div class="overlay" role="status">
           <div class="card">
-            <strong>Preparando {titleOf(waitingFor)}</strong>
-            <span>Solo la primera vez, puede tardar un par de minutos. {(progress[waitingFor] ?? 0).toLocaleString('es-ES')} archivos procesados.</span>
+            <strong>{tr('overlay.preparing', { title: titleOf(waitingFor) })}</strong>
+            <span>{tr('overlay.preparingDetail', { files: trn('files.processed', progress[waitingFor] ?? 0) })}</span>
           </div>
         </div>
       {/if}
       {#if error}
-        <div class="overlay"><div class="card err"><strong>No se pudo abrir</strong><span>{error}</span>
-          <button onclick={() => (error = '')}>Cerrar</button></div></div>
+        <div class="overlay"><div class="card err"><strong>{tr('overlay.openFailed')}</strong><span>{error}</span>
+          <button onclick={() => (error = '')}>{tr('common.close')}</button></div></div>
       {/if}
     </main>
 
-    <aside class="outline" aria-label="En esta página">
-      <h3>En esta página</h3>
+    <aside class="outline" aria-label={tr('outline.title')}>
+      <h3>{tr('outline.title')}</h3>
       {#each outline as h (h.index)}
         <button class="item l{h.level}" onclick={() => post(activeId, { type: 'outline-scroll', index: h.index })}>{h.text}</button>
       {:else}
-        <p class="none">Sin encabezados</p>
+        <p class="none">{tr('outline.empty')}</p>
       {/each}
     </aside>
 
@@ -883,37 +892,37 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div class="grip" class:left={side === 'left'} class:active={panel.resizing} role="separator" aria-orientation="vertical"
            tabindex="0" aria-label={label} aria-valuenow={panel.width} aria-valuemin={panel.min} aria-valuemax={panel.max}
-           style="{side}: {position}" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"
+           style="{side}: {position}" title={tr('panel.gripTitle')}
            onpointerdown={panel.start} onpointermove={panel.move} onpointerup={panel.end} onpointercancel={panel.end}
            ondblclick={panel.reset} onkeydown={panel.key}></div>
     {/snippet}
-    {@render grip(navPanel, 'Ancho del navegador de símbolos', 'left', `calc(${RAIL_WIDTH}px + min(${navPanel.width}px, ${NAV_SHARE * 100}%))`)}
-    {@render grip(outlinePanel, 'Ancho del panel «En esta página»', 'right', `min(${outlinePanel.width}px, ${OUTLINE_SHARE * 100}%)`)}
+    {@render grip(navPanel, tr('panel.navigatorWidth'), 'left', `calc(${RAIL_WIDTH}px + min(${navPanel.width}px, ${NAV_SHARE * 100}%))`)}
+    {@render grip(outlinePanel, tr('panel.outlineWidth'), 'right', `min(${outlinePanel.width}px, ${OUTLINE_SHARE * 100}%)`)}
   </div>
 
   <footer class="status">
-    <span>{activeTab ? docsets.find((d) => d.id === activeTab.docset)?.title : 'Sin documento abierto'}</span>
+    <span>{activeTab ? docsets.find((d) => d.id === activeTab.docset)?.title : tr('status.noDocument')}</span>
     {#if activeTransfers.length}
       <span class="preparing" role="status">
-        <button class="link" onclick={() => (settingsTab = 'docsets')} title="Ver en el gestor de docsets">{transferLabel}</button>
+        <button class="link" onclick={() => (settingsTab = 'docsets')} title={tr('status.manageTitle')}>{transferLabel}</button>
       </span>
     {:else if preparing.length}
-      <span class="preparing" role="status">Preparando {preparingLabel}</span>
+      <span class="preparing" role="status">{tr('status.preparing', { list: preparingLabel })}</span>
     {:else}
-      <span>{docsets.length} docsets activos · {totalSymbols.toLocaleString('es-ES')} símbolos ·
-        <button class="link" onclick={() => (settingsTab = 'docsets')}>Gestionar docsets</button></span>
+      <span>{trn('docsets.active', docsets.length)} · {trn('symbols.count', totalSymbols)} ·
+        <button class="link" onclick={() => (settingsTab = 'docsets')}>{tr('status.manage')}</button></span>
     {/if}
     <span>
       {#if activeTab}
-        <button class="link" onclick={() => (zoom = 100)} title="Zoom del texto: Ctrl + rueda, Ctrl + +/−. Clic o Ctrl + 0 para restablecer">{zoom} %</button> ·
+        <button class="link" onclick={() => (zoom = 100)} title={tr('status.zoomTitle')}>{zoom} %</button> ·
       {/if}
       {#if activeTab && darkMode}
         <button class="link" onclick={toggleOriginalColors}
-                title="Alterna entre el modo oscuro y los colores originales de este docset">
-          {originalColors[activeTab.docset] ? 'Colores originales' : nativeDark ? 'Modo oscuro' : 'Colores invertidos'}
+                title={tr('status.colorsTitle')}>
+          {originalColors[activeTab.docset] ? tr('status.originalColors') : nativeDark ? tr('status.darkMode') : tr('status.invertedColors')}
         </button> ·
       {/if}
-      Sin conexión
+      {tr('status.offline')}
     </span>
   </footer>
 </div>

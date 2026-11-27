@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte'
   import { Catalog, RefreshCatalog, Uninstall } from '../bindings/docview/app'
   import type { CatalogItem, DocsetInfo } from '../bindings/docview/models'
+  import { formatNumber, tr, trn } from './i18n.svelte'
   import { finished, percent, runInstall, runUpdate, transferErrors, transfers } from './transfers.svelte'
 
   let { docsets, oninstalled, onupdated, onremoved }: {
@@ -34,7 +35,7 @@
   const shown = $derived(matches.slice(0, MAX_ROWS))
 
   const formatSize = (bytes: number) =>
-    bytes >= 1 << 20 ? `${(bytes / (1 << 20)).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+    bytes >= 1 << 20 ? `${formatNumber(bytes / (1 << 20), { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 
   async function load() {
     loading = true
@@ -63,9 +64,9 @@
     try {
       items = (await RefreshCatalog()) ?? []
       const n = items.filter((i) => i.updatable).length
-      checkMessage = n ? `${n} actualización(es) disponible(s)` : 'Todo está al día'
+      checkMessage = n ? trn('docsets.updatesAvailable', n) : tr('docsets.upToDate')
     } catch (e) {
-      checkMessage = `No se pudo comprobar: ${e}`
+      checkMessage = tr('docsets.checkFailed', { error: String(e) })
     } finally {
       checking = false
     }
@@ -111,14 +112,14 @@
 
 <div class="docsets-tab">
     <div class="views" role="tablist">
-      <button role="tab" aria-selected={view === 'catalog'} class:on={view === 'catalog'} onclick={() => (view = 'catalog')}>Catálogo</button>
-      <button role="tab" aria-selected={view === 'installed'} class:on={view === 'installed'} onclick={() => (view = 'installed')}>Instalados ({docsets.length})</button>
+      <button role="tab" aria-selected={view === 'catalog'} class:on={view === 'catalog'} onclick={() => (view = 'catalog')}>{tr('docsets.catalog')}</button>
+      <button role="tab" aria-selected={view === 'installed'} class:on={view === 'installed'} onclick={() => (view = 'installed')}>{tr('docsets.installed', { count: docsets.length })}</button>
     </div>
 
     {#if view === 'installed'}
       <div class="toolbar">
-        <button class="install" disabled={checking} onclick={checkUpdates}>{checking ? 'Comprobando…' : 'Comprobar actualizaciones'}</button>
-        <span class="count">{checkMessage || (updatesAvailable ? `${updatesAvailable} actualización(es) disponible(s)` : 'Datos del catálogo en caché; comprueba para refrescar')}</span>
+        <button class="install" disabled={checking} onclick={checkUpdates}>{checking ? tr('docsets.checking') : tr('docsets.checkUpdates')}</button>
+        <span class="count">{checkMessage || (updatesAvailable ? trn('docsets.updatesAvailable', updatesAvailable) : tr('docsets.cachedHint'))}</span>
       </div>
       <ul>
         {#each docsets as d (d.id)}
@@ -128,43 +129,45 @@
           <li>
             <div class="info">
               <span class="title">{d.title}</span>
-              <span class="meta">{d.version || 'versión desconocida'} · {d.entries.toLocaleString('es-ES')} símbolos{d.removable ? '' : ' · gestionado por Zeal'}</span>
-              {#if newerElsewhere}<span class="meta">Hay una versión más reciente ({entry?.version}); actualízala desde Zeal.</span>{/if}
+              <span class="meta">{d.version || tr('docsets.unknownVersion')} · {trn('symbols.count', d.entries)}{d.removable ? '' : ` · ${tr('docsets.managedByZeal')}`}</span>
+              {#if newerElsewhere}<span class="meta">{tr('docsets.newerElsewhere', { version: entry?.version ?? '' })}</span>{/if}
               {#if errors[d.id]}<span class="rowerr">{errors[d.id]}</span>{/if}
               {#if upd && transferErrors[upd.name]}<span class="rowerr">{transferErrors[upd.name]}</span>{/if}
             </div>
             {#if upd}
               {@const pct = percent(upd.name)}
               <button class="install" disabled={!!transfers[upd.name]} onclick={() => update(upd)}>
-                {transfers[upd.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : `Actualizar a ${upd.version}`}
+                {transfers[upd.name] ? (pct === null ? tr('docsets.updating') : `${pct} %`) : tr('docsets.updateTo', { version: upd.version })}
               </button>
             {/if}
             {#if d.removable}
               <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id || (!!upd && !!transfers[upd.name])}
                       onclick={() => uninstall(d)} onblur={() => confirming === d.id && (confirming = null)}>
-                {removing === d.id ? 'Borrando…' : confirming === d.id ? '¿Seguro?' : 'Desinstalar'}
+                {removing === d.id ? tr('docsets.removing') : confirming === d.id ? tr('docsets.sure') : tr('docsets.uninstall')}
               </button>
             {/if}
           </li>
         {:else}
-          <li class="none">No hay docsets instalados</li>
+          <li class="none">{tr('docsets.noneInstalled')}</li>
         {/each}
       </ul>
     {:else}
-    <input id="catalog-filter" bind:this={filterInput} bind:value={filter} placeholder="Filtrar por nombre, p. ej. go, terraform, python"
-           aria-label="Filtrar docsets" autocomplete="off" spellcheck="false" />
+    <input id="catalog-filter" bind:this={filterInput} bind:value={filter} placeholder={tr('docsets.filterPlaceholder')}
+           aria-label={tr('docsets.filterLabel')} autocomplete="off" spellcheck="false" />
 
     {#if loading}
-      <p class="note">Cargando catálogo…</p>
+      <p class="note">{tr('docsets.loadingCatalog')}</p>
     {:else if loadError}
       <div class="note err">
-        <strong>No se pudo cargar el catálogo</strong>
+        <strong>{tr('docsets.loadFailed')}</strong>
         <span>{loadError}</span>
-        <button onclick={load}>Reintentar</button>
+        <button onclick={load}>{tr('docsets.retry')}</button>
       </div>
     {:else}
       <p class="count">
-        {matches.length} de {items.length} docsets{matches.length > MAX_ROWS ? ` · se muestran los primeros ${MAX_ROWS}, afina el filtro` : ''}
+        {matches.length > MAX_ROWS
+          ? tr('docsets.matchCountTruncated', { matches: matches.length, total: items.length, max: MAX_ROWS })
+          : tr('docsets.matchCount', { matches: matches.length, total: items.length })}
       </p>
       <ul>
         {#each shown as item (item.name)}
@@ -182,14 +185,14 @@
             </div>
             {#if item.updatable}
               <button class="install" disabled={!!transfers[item.name]} onclick={() => update(item)}
-                      title={`Instalado: ${item.installedVersion}`}>
-                {transfers[item.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : 'Actualizar'}
+                      title={tr('docsets.installedVersion', { version: item.installedVersion })}>
+                {transfers[item.name] ? (pct === null ? tr('docsets.updating') : `${pct} %`) : tr('docsets.update')}
               </button>
             {:else if item.installed}
-              <span class="state">Instalado</span>
+              <span class="state">{tr('docsets.installedState')}</span>
             {:else}
               <button class="install" disabled={!!transfers[item.name]} onclick={() => install(item)}>
-                {transfers[item.name] ? (pct === null ? 'Instalando…' : `${pct} %`) : 'Instalar'}
+                {transfers[item.name] ? (pct === null ? tr('docsets.installing') : `${pct} %`) : tr('docsets.install')}
               </button>
             {/if}
           </li>
