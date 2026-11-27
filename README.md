@@ -41,11 +41,15 @@ The `+` in the left bar opens the settings on the Docsets tab, where you install
 The settings dialog (`Ctrl+,` or the gear in the left bar) has these tabs:
 
 - **Docsets**: the catalog and the installed docsets. "Check for updates" downloads a fresh copy of the catalog index, which is otherwise cached for a day.
-- **General**: reopen tabs at startup, start minimized, a tray icon, close to the tray, a global shortcut that shows or hides the window, the folder docsets live in, and what to do with links to other sites.
-- **Fuentes** (Fonts): force a text font and a code font, for all docsets or one at a time. A docset's own choice wins over the default, which wins over what the docset's CSS asks for. Empty means "leave it alone".
-- **Red** (Network): a proxy for the catalog and docset downloads.
+- **General**: the interface language, reopen tabs at startup, start minimized, a tray icon, close to the tray, a global shortcut that shows or hides the window, the folder docsets live in, and what to do with links to other sites.
+- **Fonts**: force a text font and a code font, for all docsets or one at a time. A docset's own choice wins over the default, which wins over what the docset's CSS asks for. Empty means "leave it alone".
+- **Network**: a proxy for the catalog and docset downloads.
 
 Preferences are kept in `%APPDATA%\docview\settings.json`, and the window's size and position in `window.json` next to it. Bookmarks, open tabs, zoom and the per-docset "original colors" choice live in the webview's local storage instead.
+
+### Languages
+
+The interface is in English by default; Spanish is included. Each language is one JSON file in `src/frontend/src/locales/`, and the language picker lists whatever files are there. To add one, copy `en.json` to a new file named after the language code (`fr.json`, `pt-br.json`), translate the values, and set `language.name` to the language's own name. Keys you leave out show in English, and `go test` checks that no key or `{placeholder}` is missing or misspelled. The tray menu reads the same files. Errors that come from the Go side stay in English.
 
 ### Links to other sites
 
