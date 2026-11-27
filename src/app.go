@@ -207,9 +207,9 @@ func (a *App) CloseWindow() {
 	}
 }
 
-// NativeDark reports whether Chromium's own dark mode darkens documentation
-// pages (the default; DOCVIEW_NATIVE_DARK=0 turns it off), in which case the
-// pages must not also be inverted with CSS.
+// NativeDark reports whether Chromium's own dark mode is on for this run, which
+// darkens the whole window, in which case documentation pages must not also be
+// inverted with CSS (see nativeDarkEnabled).
 func (a *App) NativeDark() bool { return nativeDarkEnabled() }
 
 // StartupQuery returns the search given on the command line, for example

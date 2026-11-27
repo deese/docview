@@ -31,7 +31,7 @@ Early and used by one person. It covers browsing, searching, installing, updatin
 - Browse a docset by type, like Zeal and Dash: click its icon in the left bar to list its types, then expand one.
 - Tabs. Each tab remembers its query, scope, expanded types, selection and scroll position, and the open tabs come back at the next launch.
 - Back and forward in each page, bookmarks, find in page, and zoom of the documentation text.
-- Dark and light themes that follow the system. In dark mode the documentation is darkened by Chromium's own dark mode, which keeps ClearType text and a soft `#121212` background. A status bar button shows a docset in its original colors.
+- Dark and light themes that follow the system. In dark mode the documentation is darkened by Chromium's own dark mode, which keeps ClearType text and a soft `#121212` background. A status bar button shows a docset in its original colors. Chromium's dark mode applies to the whole window and cannot be turned off afterwards, so it is only used when Windows is in dark mode at startup; with Windows in light mode the generic CSS inversion handles dark pages instead. If Windows switches from dark to light while docview is open, the interface stays dark until you restart it.
 - `docview py:split` from a terminal opens the best match in a new tab, reusing the window that is already open.
 - Reads both Dash index formats (`searchIndex` and Core Data) and tarix-packed docsets.
 - Installs, updates and removes docsets from the official catalog, the same index and mirrors Zeal uses.

@@ -643,7 +643,9 @@
 
   onMount(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const onTheme = () => applyTheme(media.matches)
+    // With Chromium's dark mode on for this run (Windows was dark at startup) the whole window is
+    // darkened and cannot be switched back, so the interface stays dark if Windows turns light.
+    const onTheme = () => applyTheme(media.matches || nativeDark)
     applyTheme(media.matches)
     media.addEventListener('change', onTheme)
     window.addEventListener('message', onFrameMessage)

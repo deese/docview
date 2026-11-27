@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -19,12 +20,20 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// nativeDarkEnabled reports whether documentation pages are darkened by
-// Chromium's own dark mode, the default. A CSS inversion filter does the same
-// job but forces grayscale text anti-aliasing instead of ClearType. Setting
-// DOCVIEW_NATIVE_DARK=0 falls back to the filter, in case the native mode
-// misbehaves on some docset.
-func nativeDarkEnabled() bool { return os.Getenv("DOCVIEW_NATIVE_DARK") != "0" }
+// nativeDarkEnabled reports whether Chromium's own dark mode is on for this run,
+// the default when Windows is in dark mode. A CSS inversion filter does the same
+// job for documentation pages but forces grayscale text anti-aliasing instead of
+// ClearType. Setting DOCVIEW_NATIVE_DARK=0 falls back to the filter, in case the
+// native mode misbehaves on some docset.
+//
+// Chromium applies it to the whole window, interface included, and it cannot be
+// switched off for a light theme (neither CSS nor a switch is read after
+// startup): with Windows in light mode it would darken the light palette into
+// grays that belong to no theme. So it is only on when Windows is dark at
+// startup, and decided once so the flag and the interface always agree.
+var nativeDarkEnabled = sync.OnceValue(func() bool {
+	return os.Getenv("DOCVIEW_NATIVE_DARK") != "0" && systemIsDark()
+})
 
 // browserArgs lists the extra Chromium switches for WebView2: the dark mode
 // one when enabled, plus anything in extra (DOCVIEW_BROWSER_ARGS, separated by
