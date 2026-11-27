@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Catalog, Install, RefreshCatalog, Uninstall, Update } from '../wailsjs/go/main/App.js'
-  import { EventsOn } from '../wailsjs/runtime/runtime.js'
+  import { Catalog, RefreshCatalog, Uninstall } from '../wailsjs/go/main/App.js'
   import type { main } from '../wailsjs/go/models'
+  import { finished, percent, runInstall, runUpdate, transferErrors, transfers } from './transfers.svelte'
 
   let { docsets, onclose, oninstalled, onupdated, onremoved }: {
     docsets: main.DocsetInfo[]
@@ -23,8 +23,8 @@
   let filter = $state('')
   let loading = $state(true)
   let loadError = $state('')
-  // Per-docset install state, keyed by catalog name.
-  let progress = $state<Record<string, { done: number; total: number }>>({})
+  // Uninstall errors, keyed by docset id. Install and update progress and
+  // errors live in transfers.svelte so they outlast this dialog.
   let errors = $state<Record<string, string>>({})
   let filterInput = $state<HTMLInputElement>()
 
@@ -51,19 +51,7 @@
     filterInput?.focus()
   }
 
-  async function install(item: main.CatalogItem) {
-    delete errors[item.name]
-    progress[item.name] = { done: 0, total: item.size }
-    try {
-      await Install(item.name)
-      item.installed = true
-      oninstalled()
-    } catch (e) {
-      errors[item.name] = String(e)
-    } finally {
-      delete progress[item.name]
-    }
-  }
+  const install = (item: main.CatalogItem) => runInstall(item, oninstalled)
 
   let checking = $state(false)
   let checkMessage = $state('')
@@ -84,20 +72,7 @@
     }
   }
 
-  async function update(item: main.CatalogItem) {
-    delete errors[item.name]
-    progress[item.name] = { done: 0, total: item.size }
-    try {
-      await Update(item.name)
-      item.installedVersion = item.version
-      item.updatable = false
-      onupdated(item.id)
-    } catch (e) {
-      errors[item.name] = String(e)
-    } finally {
-      delete progress[item.name]
-    }
-  }
+  const update = (item: main.CatalogItem) => runUpdate(item, () => onupdated(item.id))
 
   // Two clicks: the first arms the button, the second deletes.
   async function uninstall(d: main.DocsetInfo) {
@@ -121,17 +96,17 @@
     }
   }
 
-  const percent = (name: string) => {
-    const p = progress[name]
-    return p && p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : null
-  }
+  // A download that ends while this dialog is open changes which rows are
+  // installed or updatable, so reload them (without the loading spinner).
+  let seenFinished = finished.count
+  $effect(() => {
+    if (finished.count === seenFinished) return
+    seenFinished = finished.count
+    Catalog().then((list) => (items = list ?? []), () => {})
+  })
 
   onMount(() => {
-    const stop = EventsOn('install:progress', (p: { name: string; done: number; total: number }) => {
-      if (progress[p.name]) progress[p.name] = { done: p.done, total: p.total > 0 ? p.total : progress[p.name].total }
-    })
     load()
-    return stop
   })
 </script>
 
@@ -166,16 +141,16 @@
               <span class="meta">{d.version || 'versión desconocida'} · {d.entries.toLocaleString('es-ES')} símbolos{d.removable ? '' : ' · gestionado por Zeal'}</span>
               {#if newerElsewhere}<span class="meta">Hay una versión más reciente ({entry?.version}); actualízala desde Zeal.</span>{/if}
               {#if errors[d.id]}<span class="rowerr">{errors[d.id]}</span>{/if}
-              {#if upd && errors[upd.name]}<span class="rowerr">{errors[upd.name]}</span>{/if}
+              {#if upd && transferErrors[upd.name]}<span class="rowerr">{transferErrors[upd.name]}</span>{/if}
             </div>
             {#if upd}
               {@const pct = percent(upd.name)}
-              <button class="install" disabled={!!progress[upd.name]} onclick={() => update(upd)}>
-                {progress[upd.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : `Actualizar a ${upd.version}`}
+              <button class="install" disabled={!!transfers[upd.name]} onclick={() => update(upd)}>
+                {transfers[upd.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : `Actualizar a ${upd.version}`}
               </button>
             {/if}
             {#if d.removable}
-              <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id || (!!upd && !!progress[upd.name])}
+              <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id || (!!upd && !!transfers[upd.name])}
                       onclick={() => uninstall(d)} onblur={() => confirming === d.id && (confirming = null)}>
                 {removing === d.id ? 'Borrando…' : confirming === d.id ? '¿Seguro?' : 'Desinstalar'}
               </button>
@@ -208,23 +183,23 @@
             <div class="info">
               <span class="title">{item.title}</span>
               <span class="meta">{item.name}{item.version ? ` · ${item.version}` : ''} · {formatSize(item.size)}</span>
-              {#if progress[item.name]}
+              {#if transfers[item.name]}
                 <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct ?? undefined}>
                   <div class="fill" class:indeterminate={pct === null} style={pct === null ? '' : `width:${pct}%`}></div>
                 </div>
               {/if}
-              {#if errors[item.name]}<span class="rowerr">{errors[item.name]}</span>{/if}
+              {#if transferErrors[item.name]}<span class="rowerr">{transferErrors[item.name]}</span>{/if}
             </div>
             {#if item.updatable}
-              <button class="install" disabled={!!progress[item.name]} onclick={() => update(item)}
+              <button class="install" disabled={!!transfers[item.name]} onclick={() => update(item)}
                       title={`Instalado: ${item.installedVersion}`}>
-                {progress[item.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : 'Actualizar'}
+                {transfers[item.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : 'Actualizar'}
               </button>
             {:else if item.installed}
               <span class="state">Instalado</span>
             {:else}
-              <button class="install" disabled={!!progress[item.name]} onclick={() => install(item)}>
-                {progress[item.name] ? (pct === null ? 'Instalando…' : `${pct} %`) : 'Instalar'}
+              <button class="install" disabled={!!transfers[item.name]} onclick={() => install(item)}>
+                {transfers[item.name] ? (pct === null ? 'Instalando…' : `${pct} %`) : 'Instalar'}
               </button>
             {/if}
           </li>

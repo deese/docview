@@ -6,6 +6,7 @@
   import { typeColors } from './typeColors'
   import Catalog from './Catalog.svelte'
   import { loadJSON, saveJSON } from './storage'
+  import { listenTransfers, percent, transfers } from './transfers.svelte'
 
   type Bookmark = { docset: string; path: string; title: string }
   type SavedSession = { tabs: Bookmark[]; active: number }
@@ -555,6 +556,7 @@
       await openQuery(await StartupQuery())
     })
     const stopQuery = EventsOn('open:query', (q: string) => openQuery(q))
+    const stopTransfers = listenTransfers() // install/update progress, shown even with the dialog closed
     focusSearch()
     return () => {
       media.removeEventListener('change', onTheme)
@@ -562,10 +564,20 @@
       stopProgress()
       stopDone()
       stopQuery()
+      stopTransfers()
     }
   })
 
   const titleOf = (id: string) => docsets.find((d) => d.id === id)?.title ?? id
+  const activeTransfers = $derived(Object.entries(transfers))
+  const transferLabel = $derived(
+    activeTransfers
+      .map(([name, t]) => {
+        const pct = percent(name)
+        return `${t.kind === 'update' ? 'Actualizando' : 'Instalando'} ${t.title}${pct === null ? '…' : ` ${pct} %`}`
+      })
+      .join(' · '),
+  )
   const preparing = $derived(Object.entries(progress))
   const preparingLabel = $derived(
     preparing.map(([id, files]) => `${titleOf(id)} (${files.toLocaleString('es-ES')} archivos)`).join(' · '),
@@ -749,7 +761,11 @@
 
   <footer class="status">
     <span>{activeTab ? docsets.find((d) => d.id === activeTab.docset)?.title : 'Sin documento abierto'}</span>
-    {#if preparing.length}
+    {#if activeTransfers.length}
+      <span class="preparing" role="status">
+        <button class="link" onclick={() => (showCatalog = true)} title="Ver en el gestor de docsets">{transferLabel}</button>
+      </span>
+    {:else if preparing.length}
       <span class="preparing" role="status">Preparando {preparingLabel}</span>
     {:else}
       <span>{docsets.length} docsets activos · {totalSymbols.toLocaleString('es-ES')} símbolos ·
