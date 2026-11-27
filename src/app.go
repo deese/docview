@@ -36,6 +36,10 @@ type DocsetInfo struct {
 	// docview may modify. NewApp configures a single folder, so today it is
 	// always true; the guard protects any extra read-only folder added later.
 	Removable bool `json:"removable"`
+	// Source is the URL the docset was installed from, empty for catalog and
+	// hand-copied docsets. SourceFeed says that URL is a feed, so updates can be found.
+	Source     string `json:"source"`
+	SourceFeed bool   `json:"sourceFeed"`
 }
 
 // App is the object bound to the frontend.
@@ -292,11 +296,15 @@ func (a *App) Docsets() []DocsetInfo {
 	defer a.mu.RUnlock()
 	out := make([]DocsetInfo, 0, len(a.docsets))
 	for _, d := range a.docsets {
-		out = append(out, DocsetInfo{
+		info := DocsetInfo{
 			ID: d.ID, Title: d.Title, Entries: len(d.Entries), Ready: d.Ready(),
 			Keywords: d.Keywords, Landing: d.IndexPath, HasIcon: d.Icon != "",
 			Version: d.Version, Removable: a.removable(d),
-		})
+		}
+		if src, ok := catalog.ReadSource(d.Dir); ok {
+			info.Source, info.SourceFeed = src.URL, src.Feed
+		}
+		out = append(out, info)
 	}
 	return out
 }

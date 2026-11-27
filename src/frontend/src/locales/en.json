@@ -158,6 +158,13 @@
   "docsets.installedState": "Installed",
   "docsets.installing": "Installing…",
   "docsets.install": "Install",
+  "docsets.fromUrl": "From URL",
+  "docsets.noMatch": "No docset matches “{filter}”",
+  "docsets.url.hint": "Install a docset that is not in the catalog. The address must start with https:// and lead to a docset archive (.tgz) or to a Dash feed, an XML file that names the version and where to download it. Docsets installed from a feed can be updated.",
+  "docsets.url.label": "Docset address",
+  "docsets.url.placeholder": "https://example.com/Foo.tgz or https://example.com/Foo.xml",
+  "docsets.url.trust": "I trust this source",
+  "docsets.url.warning": "A docset is a web page with its own scripts. They cannot contact other servers or reach the rest of the app, but all docsets share one origin, so a malicious one could read the pages of the others. Only add sources you trust.",
 
   "fonts.hint": "An empty font respects the one the docset asks for. A docset's font takes priority over the global one.",
   "fonts.noList": "If the list of installed fonts does not appear, type the exact name.",

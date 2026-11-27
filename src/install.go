@@ -75,7 +75,8 @@ func (a *App) catalogItems(entries []catalog.Entry) []CatalogItem {
 		}
 		if installed {
 			item.InstalledVersion = d.Version
-			item.Updatable = a.removable(d) && d.Version != "" && e.Latest() != "" && d.Version != e.Latest()
+			_, custom := catalog.ReadSource(d.Dir) // from a URL: its own feed updates it, not the catalog
+			item.Updatable = a.removable(d) && !custom && d.Version != "" && e.Latest() != "" && d.Version != e.Latest()
 		}
 		items = append(items, item)
 	}
@@ -160,8 +161,18 @@ func (a *App) Update(name string) error {
 		return fmt.Errorf("%s is managed by Zeal; update it there", name)
 	}
 
-	// The pack lock keeps a background packing run from writing into the cache
-	// while the old copy is swapped out. It is taken only for the swap.
+	return a.replaceDocset(d, func(beforeSwap func() error) error {
+		return a.catalog.Update(a.context(), entry, a.library(), a.installProgress(name), beforeSwap)
+	})
+}
+
+// replaceDocset swaps the files of an installed docset for a new version. fetch
+// downloads it and calls beforeSwap right before the old folder is replaced;
+// until then the old copy keeps working. A background packing run is kept from
+// writing into the cache during the swap, and the new version is reloaded and
+// packed afterwards.
+func (a *App) replaceDocset(d *docset.Docset, fetch func(beforeSwap func() error) error) error {
+	// The pack lock is taken only for the swap.
 	lock := a.packLock(d.ID)
 	locked := false
 	defer func() {
@@ -169,7 +180,7 @@ func (a *App) Update(name string) error {
 			lock.Unlock()
 		}
 	}()
-	err = a.catalog.Update(a.context(), entry, a.library(), a.installProgress(name), func() error {
+	err := fetch(func() error {
 		lock.Lock()
 		locked = true
 		d.Close()
@@ -187,7 +198,7 @@ func (a *App) Update(name string) error {
 	_ = os.RemoveAll(filepath.Join(a.cacheDir, d.ID)) // packed copy of the old version
 	fresh, err := docset.Load(d.Dir)
 	if err != nil {
-		return fmt.Errorf("updated %s but could not open it: %w", name, err)
+		return fmt.Errorf("updated %s but could not open it: %w", d.Title, err)
 	}
 	a.addDocset(fresh)
 	go a.prepare(fresh)

@@ -57,6 +57,9 @@ The `+` in the left bar opens the settings on the Docsets tab, where you install
 The settings dialog (`Ctrl+,` or the gear in the left bar) has these tabs:
 
 - **Docsets**: the catalog and the installed docsets. "Check for updates" downloads a fresh copy of the catalog index, which is otherwise cached for a day.
+
+  **From URL** installs a docset that is not in the catalog. The address must be `https://` and point at a docset archive (`.tgz`) or at a Dash feed: a small XML file with a `<version>` and one or more `<url>` download addresses (mirrors are tried in order), the format of Kapeli's user-contributed docsets. The kind is told by the content, not the name. A docset installed from a feed remembers it in `source.json` inside its folder, and "Check for updates" asks the feed for a newer version; one installed from a plain archive cannot be checked and can only be reinstalled. Redirects may not drop to plain `http`, credentials in the address are refused, and the install is atomic like any other. You have to tick "I trust this source" each time.
+
 - **General**: the interface language, reopen tabs at startup, start minimized, a tray icon, close to the tray, a global shortcut that shows or hides the window, the folder docsets live in, and what to do with links to other sites.
 - **Fonts**: force a text font and a code font, for all docsets or one at a time. A docset's own choice wins over the default, which wins over what the docset's CSS asks for. Empty means "leave it alone".
 - **Network**: a proxy for the catalog and docset downloads.
@@ -153,6 +156,7 @@ src/
 
 ## Security notes
 
+- A docset installed from a URL is code from that source: it is a web page with its own scripts. Those scripts cannot contact other servers (the documentation CSP allows only its own origin) or reach the interface, but all docsets share one documentation origin, so a malicious one could read the pages of the other docsets. Add only sources you trust.
 - Documentation pages run their own JavaScript, but on a different origin from the interface (`http://wails.localhost-docs.wails.localhost`, against `http://wails.localhost`) and inside a sandboxed frame. A page cannot read the interface's DOM or storage, cannot call the Go methods the interface uses (install, uninstall, change settings), and cannot navigate the window, open pop-ups or submit forms. The interface and the pages talk only through messages addressed to each other's origin.
 - Requests into the bridge to Go are refused unless they come from the interface's own origin, and the bridge does not exist on the documentation origin. A docview window showing another site is covered the same way.
 - All docsets share the documentation origin, so they are isolated from the app but not from each other: one docset's JavaScript could read another docset's pages and local storage.

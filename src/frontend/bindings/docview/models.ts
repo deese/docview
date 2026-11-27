@@ -103,6 +103,34 @@ export class ConnectionTest {
 }
 
 /**
+ * CustomUpdate is a newer version announced by the feed of an installed docset.
+ */
+export class CustomUpdate {
+    "id": string;
+    "version": string;
+
+    /** Creates a new CustomUpdate instance. */
+    constructor($$source: Partial<CustomUpdate> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CustomUpdate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CustomUpdate {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CustomUpdate($$parsedSource as Partial<CustomUpdate>);
+    }
+}
+
+/**
  * DocsetInfo describes an installed docset to the interface.
  */
 export class DocsetInfo {
@@ -121,6 +149,13 @@ export class DocsetInfo {
      * always true; the guard protects any extra read-only folder added later.
      */
     "removable": boolean;
+
+    /**
+     * Source is the URL the docset was installed from, empty for catalog and
+     * hand-copied docsets. SourceFeed says that URL is a feed, so updates can be found.
+     */
+    "source": string;
+    "sourceFeed": boolean;
 
     /** Creates a new DocsetInfo instance. */
     constructor($$source: Partial<DocsetInfo> = {}) {
@@ -150,6 +185,12 @@ export class DocsetInfo {
         }
         if (!("removable" in $$source)) {
             this["removable"] = false;
+        }
+        if (!("source" in $$source)) {
+            this["source"] = "";
+        }
+        if (!("sourceFeed" in $$source)) {
+            this["sourceFeed"] = false;
         }
 
         Object.assign(this, $$source);

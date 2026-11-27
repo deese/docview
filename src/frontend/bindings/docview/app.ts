@@ -57,6 +57,18 @@ export function CloseWindow(): $CancellablePromise<void> {
 }
 
 /**
+ * CustomUpdates asks the feed of every docset installed from one whether it
+ * announces a newer version. Docsets installed from a plain archive have no way
+ * to say, so they are skipped. A feed that cannot be reached is skipped too, and
+ * is an error only when no feed could be read at all.
+ */
+export function CustomUpdates(): $CancellablePromise<$models.CustomUpdate[]> {
+    return $Call.ByID(3051885412).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * DefaultDocsetsDir is where the library lives when the settings do not say otherwise.
  */
 export function DefaultDocsetsDir(): $CancellablePromise<string> {
@@ -68,7 +80,7 @@ export function DefaultDocsetsDir(): $CancellablePromise<string> {
  */
 export function Docsets(): $CancellablePromise<$models.DocsetInfo[]> {
     return $Call.ByID(3185926920).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType5($result);
     });
 }
 
@@ -84,7 +96,7 @@ export function DocsetsDir(): $CancellablePromise<string> {
  */
 export function Entries(id: string, typ: string): $CancellablePromise<search$0.Result[]> {
     return $Call.ByID(3545673771, id, typ).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
     });
 }
 
@@ -97,9 +109,17 @@ export function Install(name: string): $CancellablePromise<void> {
 }
 
 /**
- * NativeDark reports whether Chromium's own dark mode darkens documentation
- * pages (the default; DOCVIEW_NATIVE_DARK=0 turns it off), in which case the
- * pages must not also be inverted with CSS.
+ * InstallFromURL downloads a docset from an https URL into the user library and
+ * makes it searchable. It returns the new docset's ID.
+ */
+export function InstallFromURL(rawURL: string): $CancellablePromise<string> {
+    return $Call.ByID(2529881465, rawURL);
+}
+
+/**
+ * NativeDark reports whether Chromium's own dark mode is on for this run, which
+ * darkens the whole window, in which case documentation pages must not also be
+ * inverted with CSS (see nativeDarkEnabled).
  */
 export function NativeDark(): $CancellablePromise<boolean> {
     return $Call.ByID(1748005070);
@@ -169,7 +189,7 @@ export function SaveSettings(s: settings$0.Settings): $CancellablePromise<void> 
  */
 export function Search(query: string, limit: number): $CancellablePromise<search$0.Result[]> {
     return $Call.ByID(3097496321, query, limit).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
     });
 }
 
@@ -187,7 +207,7 @@ export function SetProxyPassword(password: string): $CancellablePromise<void> {
  */
 export function Settings(): $CancellablePromise<settings$0.Settings> {
     return $Call.ByID(163798416).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
@@ -206,7 +226,7 @@ export function StartupQuery(): $CancellablePromise<string> {
  */
 export function TestConnection(): $CancellablePromise<$models.ConnectionTest> {
     return $Call.ByID(1257240193).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType9($result);
     });
 }
 
@@ -215,7 +235,7 @@ export function TestConnection(): $CancellablePromise<$models.ConnectionTest> {
  */
 export function Types(id: string): $CancellablePromise<$models.TypeInfo[]> {
     return $Call.ByID(1944031906, id).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType11($result);
     });
 }
 
@@ -235,14 +255,25 @@ export function Update(name: string): $CancellablePromise<void> {
     return $Call.ByID(4141298428, name);
 }
 
+/**
+ * UpdateFromSource downloads the current version of a docset from the URL it was
+ * installed from and replaces the installed copy. The old copy keeps working
+ * until the new one has been downloaded.
+ */
+export function UpdateFromSource(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2371411425, id);
+}
+
 // Private type creation functions
 const $$createType0 = $models.CatalogItem.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $models.DocsetInfo.createFrom;
+const $$createType2 = $models.CustomUpdate.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = search$0.Result.createFrom;
+const $$createType4 = $models.DocsetInfo.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = settings$0.Settings.createFrom;
-const $$createType7 = $models.ConnectionTest.createFrom;
-const $$createType8 = $models.TypeInfo.createFrom;
-const $$createType9 = $Create.Array($$createType8);
+const $$createType6 = search$0.Result.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = settings$0.Settings.createFrom;
+const $$createType9 = $models.ConnectionTest.createFrom;
+const $$createType10 = $models.TypeInfo.createFrom;
+const $$createType11 = $Create.Array($$createType10);

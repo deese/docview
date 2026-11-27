@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Catalog, RefreshCatalog, Uninstall } from '../bindings/docview/app'
+  import { Catalog, CustomUpdates, RefreshCatalog, Uninstall } from '../bindings/docview/app'
   import type { CatalogItem, DocsetInfo } from '../bindings/docview/models'
   import { formatNumber, tr, trn } from './i18n.svelte'
-  import { finished, percent, runInstall, runUpdate, transferErrors, transfers } from './transfers.svelte'
+  import { finished, percent, runInstall, runInstallURL, runUpdate, runUpdateSource, transferErrors, transfers } from './transfers.svelte'
 
   let { docsets, oninstalled, onupdated, onremoved }: {
     docsets: DocsetInfo[]
@@ -12,7 +12,7 @@
     onremoved: (id: string) => void
   } = $props()
 
-  let view = $state<'catalog' | 'installed'>('catalog')
+  let view = $state<'catalog' | 'installed' | 'url'>('catalog')
   // Docset whose uninstall button was clicked once and awaits confirmation.
   let confirming = $state<string | null>(null)
   let removing = $state<string | null>(null)
@@ -55,7 +55,9 @@
 
   let checking = $state(false)
   let checkMessage = $state('')
-  const updatesAvailable = $derived(items.filter((i) => i.updatable).length)
+  // Newer versions announced by the feeds of docsets installed from a URL: id -> version.
+  let customUpdates = $state<Record<string, string>>({})
+  const updatesAvailable = $derived(items.filter((i) => i.updatable).length + Object.keys(customUpdates).length)
 
   // Forces a fresh catalog download; the cached one can be up to 24 h old.
   async function checkUpdates() {
@@ -63,13 +65,44 @@
     checkMessage = ''
     try {
       items = (await RefreshCatalog()) ?? []
-      const n = items.filter((i) => i.updatable).length
+      customUpdates = Object.fromEntries(((await CustomUpdates()) ?? []).map((u) => [u.id, u.version]))
+      const n = items.filter((i) => i.updatable).length + Object.keys(customUpdates).length
       checkMessage = n ? trn('docsets.updatesAvailable', n) : tr('docsets.upToDate')
     } catch (e) {
       checkMessage = tr('docsets.checkFailed', { error: String(e) })
     } finally {
       checking = false
     }
+  }
+
+  const updateCustom = (d: DocsetInfo) =>
+    runUpdateSource(d, async () => {
+      delete customUpdates[d.id]
+      onupdated(d.id)
+    })
+
+  // --- install from a URL ----------------------------------------------------
+
+  let urlInput = $state('')
+  let trusted = $state(false)
+  const urlKey = $derived(urlInput.trim())
+  const canInstallURL = $derived(!!urlKey && trusted && !transfers[urlKey])
+
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).hostname
+    } catch {
+      return url
+    }
+  }
+
+  function installURL() {
+    runInstallURL(urlKey, async () => {
+      oninstalled()
+      urlInput = ''
+      trusted = false
+      view = 'installed'
+    })
   }
 
   const update = (item: CatalogItem) => runUpdate(item, () => onupdated(item.id))
@@ -114,6 +147,7 @@
     <div class="views" role="tablist">
       <button role="tab" aria-selected={view === 'catalog'} class:on={view === 'catalog'} onclick={() => (view = 'catalog')}>{tr('docsets.catalog')}</button>
       <button role="tab" aria-selected={view === 'installed'} class:on={view === 'installed'} onclick={() => (view = 'installed')}>{tr('docsets.installed', { count: docsets.length })}</button>
+      <button role="tab" aria-selected={view === 'url'} class:on={view === 'url'} onclick={() => (view = 'url')}>{tr('docsets.fromUrl')}</button>
     </div>
 
     {#if view === 'installed'}
@@ -129,10 +163,11 @@
           <li>
             <div class="info">
               <span class="title">{d.title}</span>
-              <span class="meta">{d.version || tr('docsets.unknownVersion')} · {trn('symbols.count', d.entries)}{d.removable ? '' : ` · ${tr('docsets.managedByZeal')}`}</span>
+              <span class="meta">{d.version || tr('docsets.unknownVersion')} · {trn('symbols.count', d.entries)}{d.removable ? '' : ` · ${tr('docsets.managedByZeal')}`}{d.source ? ` · ${hostOf(d.source)}` : ''}</span>
               {#if newerElsewhere}<span class="meta">{tr('docsets.newerElsewhere', { version: entry?.version ?? '' })}</span>{/if}
               {#if errors[d.id]}<span class="rowerr">{errors[d.id]}</span>{/if}
               {#if upd && transferErrors[upd.name]}<span class="rowerr">{transferErrors[upd.name]}</span>{/if}
+              {#if d.source && transferErrors[d.source]}<span class="rowerr">{transferErrors[d.source]}</span>{/if}
             </div>
             {#if upd}
               {@const pct = percent(upd.name)}
@@ -140,8 +175,14 @@
                 {transfers[upd.name] ? (pct === null ? tr('docsets.updating') : `${pct} %`) : tr('docsets.updateTo', { version: upd.version })}
               </button>
             {/if}
+            {#if d.source && customUpdates[d.id]}
+              {@const pct = percent(d.source)}
+              <button class="install" disabled={!!transfers[d.source]} onclick={() => updateCustom(d)}>
+                {transfers[d.source] ? (pct === null ? tr('docsets.updating') : `${pct} %`) : tr('docsets.updateTo', { version: customUpdates[d.id] })}
+              </button>
+            {/if}
             {#if d.removable}
-              <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id || (!!upd && !!transfers[upd.name])}
+              <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id || (!!upd && !!transfers[upd.name]) || (!!d.source && !!transfers[d.source])}
                       onclick={() => uninstall(d)} onblur={() => confirming === d.id && (confirming = null)}>
                 {removing === d.id ? tr('docsets.removing') : confirming === d.id ? tr('docsets.sure') : tr('docsets.uninstall')}
               </button>
@@ -151,6 +192,28 @@
           <li class="none">{tr('docsets.noneInstalled')}</li>
         {/each}
       </ul>
+    {:else if view === 'url'}
+      <div class="url-form">
+        <p class="count">{tr('docsets.url.hint')}</p>
+        <label for="docset-url"><strong>{tr('docsets.url.label')}</strong></label>
+        <input id="docset-url" bind:value={urlInput} placeholder={tr('docsets.url.placeholder')} autocomplete="off" spellcheck="false" />
+        <label class="trust">
+          <input type="checkbox" bind:checked={trusted} />
+          <span>{tr('docsets.url.trust')}<small>{tr('docsets.url.warning')}</small></span>
+        </label>
+        <div class="actions">
+          <button class="install" disabled={!canInstallURL} onclick={installURL}>
+            {transfers[urlKey] ? (percent(urlKey) === null ? tr('docsets.installing') : `${percent(urlKey)} %`) : tr('docsets.install')}
+          </button>
+        </div>
+        {#if transfers[urlKey]}
+          {@const pct = percent(urlKey)}
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct ?? undefined}>
+            <div class="fill" class:indeterminate={pct === null} style={pct === null ? '' : `width:${pct}%`}></div>
+          </div>
+        {/if}
+        {#if transferErrors[urlKey]}<p class="rowerr" role="alert">{transferErrors[urlKey]}</p>{/if}
+      </div>
     {:else}
     <input id="catalog-filter" bind:this={filterInput} bind:value={filter} placeholder={tr('docsets.filterPlaceholder')}
            aria-label={tr('docsets.filterLabel')} autocomplete="off" spellcheck="false" />
@@ -197,7 +260,7 @@
             {/if}
           </li>
         {:else}
-          <li class="none">Ningún docset coincide con «{filter.trim()}»</li>
+          <li class="none">{tr('docsets.noMatch', { filter: filter.trim() })}</li>
         {/each}
       </ul>
     {/if}
@@ -224,6 +287,13 @@
   button.install:disabled { opacity: .7; cursor: progress; }
   button.install.danger { border-color: var(--line); background: transparent; color: var(--muted); }
   button.install.danger:hover:not(:disabled), button.install.danger.armed { border-color: #d4493a; background: #d4493a; color: #fff; }
+  .url-form { display: grid; gap: 10px; align-content: start; overflow-y: auto; min-height: 0; }
+  .url-form > .count { line-height: 1.5; }
+  .trust { display: flex; gap: 10px; align-items: flex-start; }
+  .trust input { height: auto; margin-top: 3px; accent-color: var(--accent); }
+  .trust span { display: grid; gap: 3px; }
+  .trust small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .actions { display: flex; gap: 10px; }
   .toolbar { display: flex; align-items: center; gap: 12px; }
   .toolbar .count { flex: 1; min-width: 0; }
   .views { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }

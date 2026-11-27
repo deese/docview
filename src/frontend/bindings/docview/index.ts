@@ -9,6 +9,7 @@ export {
 export {
     CatalogItem,
     ConnectionTest,
+    CustomUpdate,
     DocsetInfo,
     TypeInfo
 } from "./models.js";

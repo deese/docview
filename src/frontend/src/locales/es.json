@@ -158,6 +158,13 @@
   "docsets.installedState": "Instalado",
   "docsets.installing": "Instalando…",
   "docsets.install": "Instalar",
+  "docsets.fromUrl": "Desde URL",
+  "docsets.noMatch": "Ningún docset coincide con «{filter}»",
+  "docsets.url.hint": "Instala un docset que no está en el catálogo. La dirección debe empezar por https:// y llevar a un archivo de docset (.tgz) o a un feed de Dash, un XML que indica la versión y dónde descargarla. Los docsets instalados desde un feed se pueden actualizar.",
+  "docsets.url.label": "Dirección del docset",
+  "docsets.url.placeholder": "https://ejemplo.com/Foo.tgz o https://ejemplo.com/Foo.xml",
+  "docsets.url.trust": "Confío en este origen",
+  "docsets.url.warning": "Un docset es una página web con sus propios scripts. No pueden contactar con otros servidores ni acceder al resto de la app, pero todos los docsets comparten un mismo origen, así que uno malicioso podría leer las páginas de los demás. Añade solo orígenes de confianza.",
 
   "fonts.hint": "Una fuente vacía respeta la que pide el docset. La de un docset tiene prioridad sobre la global.",
   "fonts.noList": "Si no aparece la lista de fuentes instaladas, escribe el nombre exacto.",
