@@ -32,6 +32,7 @@ type Docset struct {
 	Title    string
 	Version  string // from meta.json; empty when the docset has none
 	Dir      string
+	Icon     string // path to the bundle's icon (icon@2x.png preferred); empty when it has none
 	Keywords []string
 	Entries  []Entry
 
@@ -78,6 +79,12 @@ func Load(dir string) (*Docset, error) {
 	}
 	d.Title = firstNonEmpty(meta.Title, d.Title)
 	d.Version = meta.Version
+	for _, name := range []string{"icon@2x.png", "icon.png"} {
+		if st, err := os.Stat(filepath.Join(dir, name)); err == nil && !st.IsDir() {
+			d.Icon = filepath.Join(dir, name)
+			break
+		}
+	}
 	d.Keywords = buildKeywords(stem, d.Name, plist["DocSetPlatformFamily"], plist["CFBundleIdentifier"], meta.Extra.Keywords)
 
 	docs := filepath.Join(res, "Documents")

@@ -27,6 +27,7 @@ type DocsetInfo struct {
 	Ready    bool     `json:"ready"`
 	Keywords []string `json:"keywords"`
 	Landing  string   `json:"landing"`
+	HasIcon  bool     `json:"hasIcon"`
 }
 
 // App is the object bound to the frontend.
@@ -134,7 +135,7 @@ func (a *App) Docsets() []DocsetInfo {
 	for _, d := range a.docsets {
 		out = append(out, DocsetInfo{
 			ID: d.ID, Title: d.Title, Entries: len(d.Entries), Ready: d.Ready(),
-			Keywords: d.Keywords, Landing: d.IndexPath,
+			Keywords: d.Keywords, Landing: d.IndexPath, HasIcon: d.Icon != "",
 		})
 	}
 	return out

@@ -29,6 +29,7 @@ export namespace main {
 	    ready: boolean;
 	    keywords: string[];
 	    landing: string;
+	    hasIcon: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DocsetInfo(source);
@@ -42,6 +43,7 @@ export namespace main {
 	        this.ready = source["ready"];
 	        this.keywords = source["keywords"];
 	        this.landing = source["landing"];
+	        this.hasIcon = source["hasIcon"];
 	    }
 	}
 	export class TypeInfo {

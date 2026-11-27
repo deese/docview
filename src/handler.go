@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 
@@ -18,6 +19,7 @@ var readerAssets embed.FS
 
 const (
 	docPrefix    = "/d/"
+	iconPrefix   = "/_icon/"
 	readerPrefix = "/_dv/"
 	injectedTags = `<link rel="stylesheet" href="/_dv/reader.css"><script src="/_dv/reader.js"></script>`
 )
@@ -32,9 +34,28 @@ func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveReaderAsset(w, r)
 	case strings.HasPrefix(r.URL.Path, docPrefix):
 		h.serveDoc(w, r)
+	case strings.HasPrefix(r.URL.Path, iconPrefix):
+		h.serveIcon(w, r)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// serveIcon serves the icon bundled with a docset, addressed by docset ID.
+func (h docHandler) serveIcon(w http.ResponseWriter, r *http.Request) {
+	ds := h.app.docset(strings.TrimPrefix(r.URL.Path, iconPrefix))
+	if ds == nil || ds.Icon == "" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := os.ReadFile(ds.Icon)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "max-age=3600")
+	_, _ = w.Write(data)
 }
 
 func (h docHandler) serveReaderAsset(w http.ResponseWriter, r *http.Request) {

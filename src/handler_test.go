@@ -7,7 +7,35 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"docview/internal/docset"
 )
+
+func TestServeIcon(t *testing.T) {
+	icon := filepath.Join(t.TempDir(), "icon.png")
+	if err := os.WriteFile(icon, []byte("png-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{loaded: true, byID: map[string]*docset.Docset{
+		"with":    {ID: "with", Icon: icon},
+		"without": {ID: "without"},
+	}}
+	h := docHandler{app: app}
+
+	cases := map[string]int{"/_icon/with": 200, "/_icon/without": 404, "/_icon/unknown": 404}
+	for url, want := range cases {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+		if rec.Code != want {
+			t.Fatalf("%s: got %d, want %d", url, rec.Code, want)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_icon/with", nil))
+	if rec.Header().Get("Content-Type") != "image/png" || rec.Body.String() != "png-bytes" {
+		t.Fatalf("unexpected icon response: %q %q", rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+}
 
 func TestInjectReader(t *testing.T) {
 	got := string(injectReader([]byte("<html><HEAD><title>x</title></HEAD><body></body></html>")))

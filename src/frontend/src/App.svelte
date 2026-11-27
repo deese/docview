@@ -390,7 +390,11 @@
         <button class="ds" class:on={scope === d.id} class:busy={d.id in progress}
                 title={d.id in progress ? `${d.title} (preparando…)` : d.title}
                 onclick={() => selectDocset(d.id)}>
-          {d.title.slice(0, 2)}
+          {#if d.hasIcon}
+            <img src={`/_icon/${d.id}`} alt="" draggable="false" />
+          {:else}
+            {d.title.slice(0, 2)}
+          {/if}
         </button>
       {/each}
       <button class="ds add" aria-label="Instalar docsets" title="Instalar docsets" onclick={() => (showCatalog = true)}>+</button>
@@ -531,6 +535,7 @@
   /* Docset rail */
   .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 0; overflow-y: auto; }
   .ds { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font: 500 11px var(--font-code); color: var(--muted); border: 1px solid var(--line); background: var(--win); }
+  .ds img { width: 22px; height: 22px; object-fit: contain; }
   .ds:hover { color: var(--fg); }
   .ds.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
   .ds.busy, .ds.add { border-style: dashed; }
