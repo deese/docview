@@ -4,11 +4,15 @@ code, pre, kbd, samp, tt { font-family: "JetBrains Mono", "Cascadia Code", Conso
 ::selection { background: rgba(60, 197, 208, .3); }
 
 /*
- * Generic dark mode for arbitrary docset HTML: invert the page, then invert
- * media back so images and diagrams keep their real colors. The pre-inversion
- * background is chosen so the result lands on the app's dark surface.
+ * Generic dark mode for arbitrary docset HTML: invert the page, then flip
+ * media again so images and diagrams do not end up as negatives.
+ *
+ * The inversion is 93 %, not 100 %: white becomes #121212 and black becomes
+ * #ededed. A full inversion gives pure #000 with near-white text, which is
+ * harsh to read; this keeps the contrast but softens both ends. Images go
+ * through the same range, so their whites are no longer glaring either.
  */
-html[data-dv-theme="dark"] { filter: invert(1) hue-rotate(180deg); background: #ebe8e4; }
+html[data-dv-theme="dark"] { filter: invert(.93) hue-rotate(180deg); background: #fff; }
 html[data-dv-theme="dark"] img,
 html[data-dv-theme="dark"] video,
 html[data-dv-theme="dark"] canvas,
