@@ -7,7 +7,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"strings"
 
@@ -48,7 +47,7 @@ func (h docHandler) serveIcon(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := os.ReadFile(ds.Icon)
+	data, err := ds.IconPNG()
 	if err != nil {
 		http.NotFound(w, r)
 		return

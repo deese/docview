@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +16,11 @@ import (
 
 func TestServeIcon(t *testing.T) {
 	icon := filepath.Join(t.TempDir(), "icon.png")
-	if err := os.WriteFile(icon, []byte("png-bytes"), 0o644); err != nil {
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewNRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(icon, pngBytes.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{loaded: true, byID: map[string]*docset.Docset{
@@ -32,8 +39,8 @@ func TestServeIcon(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_icon/with", nil))
-	if rec.Header().Get("Content-Type") != "image/png" || rec.Body.String() != "png-bytes" {
-		t.Fatalf("unexpected icon response: %q %q", rec.Header().Get("Content-Type"), rec.Body.String())
+	if rec.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rec.Body.Bytes(), pngBytes.Bytes()) {
+		t.Fatalf("unexpected icon response: %q (%d bytes)", rec.Header().Get("Content-Type"), rec.Body.Len())
 	}
 }
 

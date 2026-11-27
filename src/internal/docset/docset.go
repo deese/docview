@@ -44,6 +44,9 @@ type Docset struct {
 	srcMu  sync.RWMutex
 	source Source
 	tarix  string
+
+	iconMu   sync.Mutex // guards iconData, the cached result of IconPNG
+	iconData []byte
 }
 
 var dashEntryTag = regexp.MustCompile(`<dash_entry_[^>]*>`)
