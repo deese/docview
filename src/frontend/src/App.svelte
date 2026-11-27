@@ -5,8 +5,11 @@
   import type { main, search } from '../wailsjs/go/models'
   import { typeColors } from './typeColors'
   import Catalog from './Catalog.svelte'
+  import { loadJSON, saveJSON } from './storage'
 
-  type Nav = { query: string; scope: string | null; selected: number; scroll: number; open: Record<string, boolean> }
+  type Bookmark = { docset: string; path: string; title: string }
+  type SavedSession = { tabs: Bookmark[]; active: number }
+  type Nav ={ query: string; scope: string | null; selected: number; scroll: number; open: Record<string, boolean> }
   type Tab = { id: number; title: string; docset: string; url: string; path: string; nav?: Nav }
   type Heading = { text: string; level: number; el: Element }
 
@@ -25,6 +28,15 @@
   let waitingFor = $state<string | null>(null)
   let error = $state('')
   let showCatalog = $state(false)
+  let bookmarks = $state<Bookmark[]>(loadJSON('docview.bookmarks', []))
+  // Docsets whose pages are shown with their own colors even in dark mode.
+  let originalColors = $state<Record<string, boolean>>(loadJSON('docview.original-colors', {}))
+  let darkMode = $state(false)
+  let sessionReady = $state(false)
+  let findOpen = $state(false)
+  let findText = $state('')
+  let findCount = $state(0)
+  let findInput = $state<HTMLInputElement>()
 
   let nextTabId = 1
   let searchSeq = 0
@@ -147,6 +159,7 @@
   async function handleDocsetRemoved(id: string) {
     for (const t of tabs.filter((t) => t.docset === id)) closeTab(t.id)
     forgetDocsetCaches(id)
+    bookmarks = bookmarks.filter((b) => b.docset !== id)
     await tick() // closeTab may restore a navigator that still points at this docset
     if (scope === id) {
       scope = null
@@ -158,9 +171,132 @@
   // --- theme -------------------------------------------------------------
 
   function applyTheme(dark: boolean) {
-    const theme = dark ? 'dark' : 'light'
-    document.documentElement.dataset.theme = theme
-    frames.forEach((f) => f.contentWindow?.postMessage({ type: 'theme', theme }, '*'))
+    darkMode = dark
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  }
+
+  const effectiveTheme = (docsetId: string | undefined) =>
+    darkMode && !(docsetId && originalColors[docsetId]) ? 'dark' : 'light'
+
+  // Tells one page which theme to use. The attribute on the iframe lets the
+  // reader get it right on first paint; the message covers pages already loaded.
+  function pushTheme(tabId: number) {
+    const el = frames.get(tabId)
+    if (!el) return
+    const theme = effectiveTheme(tabs.find((t) => t.id === tabId)?.docset)
+    el.dataset.dvTheme = theme
+    el.contentWindow?.postMessage({ type: 'theme', theme }, '*')
+  }
+
+  $effect(() => {
+    void darkMode
+    void originalColors
+    for (const t of tabs) pushTheme(t.id)
+  })
+
+  $effect(() => saveJSON('docview.original-colors', $state.snapshot(originalColors)))
+
+  function toggleOriginalColors() {
+    if (!activeTab) return
+    originalColors = { ...originalColors, [activeTab.docset]: !originalColors[activeTab.docset] }
+  }
+
+  // --- history, bookmarks, find in page ------------------------------------
+
+  const goHistory = (delta: -1 | 1) => frames.get(activeId)?.contentWindow?.history.go(delta)
+
+  const visibleBookmarks = $derived(bookmarks.filter((b) => docsets.some((d) => d.id === b.docset)))
+  const bookmarked = $derived(!!activeTab && bookmarks.some((b) => b.docset === activeTab.docset && b.path === activeTab.path))
+
+  function toggleBookmark() {
+    const t = activeTab
+    if (!t) return
+    bookmarks = bookmarked
+      ? bookmarks.filter((b) => !(b.docset === t.docset && b.path === t.path))
+      : [...bookmarks, { docset: t.docset, path: t.path, title: tabLabel(t) }]
+  }
+
+  $effect(() => saveJSON('docview.bookmarks', $state.snapshot(bookmarks)))
+
+  type FindWindow = Window & { find: (text: string, caseSensitive: boolean, backwards: boolean, wrap: boolean) => boolean }
+
+  function countMatches(haystack: string, needle: string): number {
+    if (!needle) return 0
+    const text = haystack.toLowerCase()
+    const target = needle.toLowerCase()
+    let count = 0
+    for (let i = text.indexOf(target); i >= 0; i = text.indexOf(target, i + target.length)) count++
+    return count
+  }
+
+  async function openFind() {
+    if (!activeTab) return
+    findOpen = true
+    await tick()
+    findInput?.focus()
+    findInput?.select()
+    updateFind(false)
+  }
+
+  function closeFind() {
+    findOpen = false
+    frames.get(activeId)?.contentWindow?.getSelection()?.removeAllRanges()
+  }
+
+  // Selects the next (or previous) match in the page and refreshes the counter.
+  function updateFind(step: boolean, backwards = false) {
+    const el = frames.get(activeId)
+    findCount = countMatches(el?.contentDocument?.body?.innerText ?? '', findText)
+    if (step && findText && el?.contentWindow) (el.contentWindow as FindWindow).find(findText, false, backwards, true)
+  }
+
+  function handleFindKey(ev: KeyboardEvent) {
+    if (ev.key === 'Enter') {
+      ev.preventDefault()
+      updateFind(true, ev.shiftKey)
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault()
+      closeFind()
+    }
+  }
+
+  // The find bar belongs to one page: switching tabs closes it.
+  $effect(() => {
+    void activeId
+    findOpen = false
+  })
+
+  // --- restoring the last session ------------------------------------------
+
+  $effect(() => {
+    if (!sessionReady) return
+    const session: SavedSession = {
+      tabs: tabs.map((t) => ({ docset: t.docset, path: t.path, title: t.title })),
+      active: tabs.findIndex((t) => t.id === activeId),
+    }
+    saveJSON('docview.session', session)
+  })
+
+  // Reopens the tabs of the previous run. Docsets that are not ready are
+  // skipped: opening them would block on packing before anything is shown.
+  async function restoreSession() {
+    const saved = loadJSON<SavedSession>('docview.session', { tabs: [], active: -1 })
+    const restored: Tab[] = []
+    let activeIndex = -1
+    for (const [i, s] of (Array.isArray(saved.tabs) ? saved.tabs : []).entries()) {
+      if (typeof s?.docset !== 'string' || typeof s.path !== 'string') continue
+      if (!docsets.find((d) => d.id === s.docset)?.ready) continue
+      try {
+        const url = await Open(s.docset, s.path)
+        restored.push({ id: nextTabId++, title: String(s.title ?? ''), docset: s.docset, path: s.path, url })
+        if (i === saved.active) activeIndex = restored.length - 1
+      } catch {
+        // The docset or page is gone; drop that tab.
+      }
+    }
+    tabs.push(...restored)
+    if (restored.length) activeId = restored[activeIndex >= 0 ? activeIndex : restored.length - 1].id
+    sessionReady = true
   }
 
   // --- search ------------------------------------------------------------
@@ -271,10 +407,20 @@
 
   function frame(node: HTMLIFrameElement, id: number) {
     frames.set(id, node)
-    node.addEventListener('load', () => {
-      node.contentWindow?.postMessage({ type: 'theme', theme: document.documentElement.dataset.theme }, '*')
-    })
+    node.dataset.dvTheme = effectiveTheme(tabs.find((t) => t.id === id)?.docset)
+    node.addEventListener('load', () => pushTheme(id))
     return { destroy: () => frames.delete(id) }
+  }
+
+  // Docset-relative path (with anchor) of a reader URL like /d/<id>/a%20b.html#x.
+  function docPath(readerPath: string): string | null {
+    const m = /^\/d\/[^/]+\/(.*)$/.exec(readerPath)
+    if (!m) return null
+    try {
+      return decodeURIComponent(m[1])
+    } catch {
+      return m[1]
+    }
   }
 
   function onFrameMessage(ev: MessageEvent) {
@@ -287,6 +433,9 @@
       case 'nav': {
         const tab = tabs.find((t) => t.id === id)
         if (tab && data.title) tab.title = data.title
+        // Following a link inside the page moves the tab (and its highlight in the navigator).
+        const path = typeof data.path === 'string' ? docPath(data.path) : null
+        if (tab && path) tab.path = path
         if (id === activeId) outline = readOutline(el)
         break
       }
@@ -337,12 +486,19 @@
     if (key === 'k') focusSearch()
     else if (key === 'w' && activeId) closeTab(activeId)
     else if (key === 't') newTab()
+    else if (key === 'f') openFind()
+    else if (key === 'back') goHistory(-1)
+    else if (key === 'forward') goHistory(1)
+    else if (key === 'escape' && findOpen) closeFind()
   }
 
   function handleKeydown(ev: KeyboardEvent) {
-    if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't'].includes(ev.key.toLowerCase())) {
+    if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't', 'f'].includes(ev.key.toLowerCase())) {
       ev.preventDefault()
       handleShortcut(ev.key.toLowerCase())
+    } else if (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+      ev.preventDefault()
+      handleShortcut(ev.key === 'ArrowLeft' ? 'back' : 'forward')
     }
   }
 
@@ -373,7 +529,10 @@
       delete progress[p.id]
       docsets = (await Docsets()) ?? [] // refresh the "ready" flags
     })
-    Docsets().then((d) => (docsets = d ?? []))
+    Docsets().then(async (d) => {
+      docsets = d ?? []
+      await restoreSession()
+    })
     focusSearch()
     return () => {
       media.removeEventListener('change', onTheme)
@@ -399,6 +558,12 @@
 
 <div class="window">
   <header class="titlebar" style="--wails-draggable: drag" ondblclick={WindowToggleMaximise} role="presentation">
+    <div class="histctl" style="--wails-draggable: no-drag" ondblclick={(e) => e.stopPropagation()} role="presentation">
+      <button aria-label="Atrás" title="Atrás (Alt+←)" disabled={!activeTab} onclick={() => goHistory(-1)}>&#8592;</button>
+      <button aria-label="Adelante" title="Adelante (Alt+→)" disabled={!activeTab} onclick={() => goHistory(1)}>&#8594;</button>
+      <button class="star" class:on={bookmarked} aria-label={bookmarked ? 'Quitar marcador' : 'Añadir marcador'} aria-pressed={bookmarked}
+              title={bookmarked ? 'Quitar marcador' : 'Añadir marcador'} disabled={!activeTab} onclick={toggleBookmark}>{bookmarked ? '★' : '☆'}</button>
+    </div>
     <div class="tabs" role="tablist" onwheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
       {#each tabs as t (t.id)}
         <div class="tab" class:on={t.id === activeId} role="tab" aria-selected={t.id === activeId} tabindex="0"
@@ -487,6 +652,16 @@
         {#if query.trim() && !results.length}
           <li class="empty">Sin resultados para «{query.trim()}»</li>
         {/if}
+        {#if !query.trim() && visibleBookmarks.length}
+          <li class="head">Marcadores</li>
+          {#each visibleBookmarks as b (b.docset + '\u0000' + b.path)}
+            <li class="res bm" role="option" aria-selected={false} onclick={() => openPath(b.docset, b.path, b.title, false)} onkeydown={() => {}}>
+              <span class="star on">★</span>
+              <span class="name">{b.title}</span>
+              <span class="src">{titleOf(b.docset).replace(/\s*\(.*\)$/, '')}</span>
+            </li>
+          {/each}
+        {/if}
       </ul>
       {/if}
     </section>
@@ -495,6 +670,16 @@
       {#each tabs as t (t.id)}
         <iframe use:frame={t.id} class:hidden={t.id !== activeId} src={t.url} title={t.title}></iframe>
       {/each}
+      {#if findOpen && activeTab}
+        <div class="findbar" role="search">
+          <input bind:this={findInput} bind:value={findText} oninput={() => updateFind(true)} onkeydown={handleFindKey}
+                 placeholder="Buscar en la página" aria-label="Buscar en la página" autocomplete="off" spellcheck="false" />
+          <span class="n">{findText ? `${findCount} coincidencias` : ''}</span>
+          <button aria-label="Anterior" title="Anterior (Mayús+Enter)" onclick={() => updateFind(true, true)}>&#8593;</button>
+          <button aria-label="Siguiente" title="Siguiente (Enter)" onclick={() => updateFind(true)}>&#8595;</button>
+          <button aria-label="Cerrar búsqueda" title="Cerrar (Esc)" onclick={closeFind}>&#10005;</button>
+        </div>
+      {/if}
       {#if !activeTab}
         <div class="welcome">
           <h1>Docview</h1>
@@ -535,7 +720,15 @@
     {:else}
       <span>{docsets.length} docsets activos · {totalSymbols.toLocaleString('es-ES')} símbolos</span>
     {/if}
-    <span>Sin conexión</span>
+    <span>
+      {#if activeTab && darkMode}
+        <button class="link" onclick={toggleOriginalColors}
+                title="Alterna entre invertir los colores de este docset o mostrarlos tal cual">
+          {originalColors[activeTab.docset] ? 'Colores originales' : 'Colores invertidos'}
+        </button> ·
+      {/if}
+      Sin conexión
+    </span>
   </footer>
 </div>
 
@@ -560,6 +753,20 @@
   .x, .plus { background: none; border: 0; color: var(--muted); border-radius: 4px; width: 20px; height: 20px; line-height: 1; padding: 0; }
   .x:hover, .plus:hover { background: var(--line); color: var(--fg); }
   .plus { margin: 0 4px 6px; font-size: 16px; flex: none; position: sticky; right: 0; background: var(--panel); }
+  .histctl { display: flex; gap: 2px; align-self: center; margin-bottom: 4px; }
+  .histctl button { background: none; border: 0; color: var(--muted); width: 28px; height: 28px; border-radius: 6px; font-size: 15px; line-height: 1; }
+  .histctl button:hover:not(:disabled) { background: var(--line); color: var(--fg); }
+  .histctl button:disabled { opacity: .35; }
+  .star.on, .histctl .star.on { color: #e0a82e; }
+  .findbar { position: absolute; top: 10px; right: 18px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .5); }
+  .findbar input { width: 190px; height: 28px; border: 0; outline: 0; background: transparent; user-select: text; }
+  .findbar .n { font-size: 11.5px; color: var(--muted); min-width: 5.5em; text-align: right; }
+  .findbar button { background: none; border: 0; color: var(--muted); width: 26px; height: 26px; border-radius: 5px; }
+  .findbar button:hover { background: var(--line); color: var(--fg); }
+  .head { padding: 10px 10px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .res.bm .star { text-align: center; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; }
+  .link:hover { text-decoration: underline; }
   .winctl { display: flex; align-self: stretch; }
   .winctl button { background: none; border: 0; width: 46px; color: var(--muted); font-size: 12px; }
   .winctl button:hover { background: var(--line); color: var(--fg); }

@@ -7,8 +7,11 @@
     root.setAttribute("data-dv-theme", theme === "dark" ? "dark" : "light");
   }
 
+  // The shell decides per docset whether to invert colors and records the
+  // result on the iframe element, so the first paint is already right.
   try {
-    applyTheme(parent.document.documentElement.getAttribute("data-theme"));
+    var fromFrame = window.frameElement && window.frameElement.getAttribute("data-dv-theme");
+    applyTheme(fromFrame || parent.document.documentElement.getAttribute("data-theme"));
   } catch (e) {}
 
   window.addEventListener("message", function (ev) {
@@ -34,10 +37,16 @@
   });
 
   // Keep the shortcuts working while the documentation has focus.
+  var ctrlKeys = ["k", "w", "t", "f"];
   document.addEventListener("keydown", function (ev) {
-    if ((ev.ctrlKey || ev.metaKey) && ["k", "w", "t"].indexOf(ev.key.toLowerCase()) >= 0) {
+    if ((ev.ctrlKey || ev.metaKey) && ctrlKeys.indexOf(ev.key.toLowerCase()) >= 0) {
       ev.preventDefault();
       parent.postMessage({ type: "key", key: ev.key.toLowerCase() }, "*");
+    } else if (ev.altKey && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
+      ev.preventDefault();
+      parent.postMessage({ type: "key", key: ev.key === "ArrowLeft" ? "back" : "forward" }, "*");
+    } else if (ev.key === "Escape") {
+      parent.postMessage({ type: "key", key: "escape" }, "*");
     }
   });
 })();
