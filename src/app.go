@@ -41,6 +41,7 @@ type DocsetInfo struct {
 type App struct {
 	ctx      context.Context // set once the service starts; nil in tests
 	window   *application.WebviewWindow
+	shell    *shell // window behavior (tray, shortcut, geometry); nil in tests
 	cacheDir string
 	dirs     []string
 
@@ -153,11 +154,29 @@ func (a *App) SaveSettings(s settings.Settings) error {
 	}
 	a.setMu.Lock()
 	defer a.setMu.Unlock()
+	// Apply to the running window first: that is what can fail (a taken
+	// shortcut), and a failure must leave both the window and the file as before.
+	if a.shell != nil {
+		if err := a.shell.apply(s.General); err != nil {
+			return err
+		}
+	}
 	if err := settings.Save(a.settingsPath, s); err != nil {
+		if a.shell != nil {
+			_ = a.shell.apply(a.settings.General) // put the window back as it was
+		}
 		return fmt.Errorf("save settings: %w", err)
 	}
 	a.settings = s
 	return nil
+}
+
+// CloseWindow is the close button of the custom title bar. It quits, or hides
+// the window in the tray when the preferences say so.
+func (a *App) CloseWindow() {
+	if a.shell != nil {
+		a.shell.closeRequested()
+	}
 }
 
 // NativeDark reports whether Chromium's own dark mode darkens documentation

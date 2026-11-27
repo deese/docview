@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Docsets, Entries, NativeDark, Open, OpenExternal, Search, StartupQuery, Types } from '../bindings/docview/app'
-  import { Application, Window } from '@wailsio/runtime'
+  import { CloseWindow, Docsets, Entries, NativeDark, Open, OpenExternal, Search, StartupQuery, Types } from '../bindings/docview/app'
+  import { Window } from '@wailsio/runtime'
   import type { DocsetInfo, TypeInfo } from '../bindings/docview/models'
   import type { Result } from '../bindings/docview/internal/search/models'
   import { onEvent } from './events'
@@ -708,7 +708,7 @@
     <div class="winctl" style="--wails-draggable: no-drag" ondblclick={(e) => e.stopPropagation()} role="presentation">
       <button aria-label="Minimizar" onclick={() => Window.Minimise()}>&#8212;</button>
       <button aria-label="Maximizar" onclick={() => Window.ToggleMaximise()}>&#9633;</button>
-      <button class="close" aria-label="Cerrar" onclick={() => Application.Quit()}>&#10005;</button>
+      <button class="close" aria-label="Cerrar" onclick={() => CloseWindow()}>&#10005;</button>
     </div>
   </header>
 

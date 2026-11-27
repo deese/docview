@@ -32,6 +32,14 @@ export function Catalog(): $CancellablePromise<$models.CatalogItem[]> {
 }
 
 /**
+ * CloseWindow is the close button of the custom title bar. It quits, or hides
+ * the window in the tray when the preferences say so.
+ */
+export function CloseWindow(): $CancellablePromise<void> {
+    return $Call.ByID(3642446947);
+}
+
+/**
  * Docsets lists the installed docsets.
  */
 export function Docsets(): $CancellablePromise<$models.DocsetInfo[]> {

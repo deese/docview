@@ -13,13 +13,28 @@ import (
 	"unicode"
 )
 
-// maxFontNameLen bounds a font family name. Real names are far shorter.
-const maxFontNameLen = 64
+const (
+	// maxFontNameLen bounds a font family name. Real names are far shorter.
+	maxFontNameLen = 64
+	// maxShortcutLen bounds an accelerator like "Ctrl+Alt+Shift+F12".
+	maxShortcutLen = 40
+)
 
 // General holds the behavior preferences.
 type General struct {
 	// RestoreSession reopens the tabs of the previous run at startup.
 	RestoreSession bool `json:"restoreSession"`
+	// StartMinimized starts without showing the window: minimized to the
+	// taskbar, or hidden in the tray when the tray icon is on.
+	StartMinimized bool `json:"startMinimized"`
+	// Tray shows an icon in the notification area.
+	Tray bool `json:"tray"`
+	// CloseToTray makes the close button hide the window instead of quitting.
+	// It only means something while Tray is on.
+	CloseToTray bool `json:"closeToTray"`
+	// GlobalShortcut is an accelerator such as "Ctrl+Alt+D" that shows or
+	// hides the window from anywhere. Empty means none.
+	GlobalShortcut string `json:"globalShortcut"`
 }
 
 // FontChoice overrides the fonts of documentation pages. An empty name means
@@ -76,6 +91,19 @@ func (s *Settings) Normalize() error {
 		return c, err
 	}
 
+	s.General.GlobalShortcut = strings.TrimSpace(s.General.GlobalShortcut)
+	if len(s.General.GlobalShortcut) > maxShortcutLen {
+		return fmt.Errorf("shortcut is longer than %d characters", maxShortcutLen)
+	}
+	for _, r := range s.General.GlobalShortcut {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '+' {
+			return fmt.Errorf("shortcut %q contains the character %q, which is not allowed", s.General.GlobalShortcut, r)
+		}
+	}
+	if !s.General.Tray {
+		s.General.CloseToTray = false // closing to a tray that is not there would leave no way back
+	}
+
 	var err error
 	if s.Fonts.Default, err = choice(s.Fonts.Default); err != nil {
 		return err
@@ -123,8 +151,10 @@ func Load(path string) (Settings, error) {
 
 // Save writes the settings atomically: a crash mid-write leaves the previous
 // file intact.
-func Save(path string, s Settings) error {
-	data, err := json.MarshalIndent(s, "", "  ")
+func Save(path string, s Settings) error { return writeJSON(path, s) }
+
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -137,3 +167,27 @@ func Save(path string, s Settings) error {
 	}
 	return os.Rename(tmp, path)
 }
+
+// WindowState is where the window was last seen. It lives in its own file, not
+// in the settings, so saving preferences from the dialog can never overwrite a
+// position the shell recorded a moment earlier.
+type WindowState struct {
+	X         int  `json:"x"`
+	Y         int  `json:"y"`
+	Width     int  `json:"width"`
+	Height    int  `json:"height"`
+	Maximised bool `json:"maximised"`
+}
+
+// LoadWindowState reads the remembered window state. ok is false when there is
+// none yet or the file is unusable; the window then opens with its defaults.
+func LoadWindowState(path string) (w WindowState, ok bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &w) != nil {
+		return WindowState{}, false
+	}
+	return w, w.Width > 0 && w.Height > 0
+}
+
+// SaveWindowState writes the window state atomically.
+func SaveWindowState(path string, w WindowState) error { return writeJSON(path, w) }

@@ -91,10 +91,45 @@ export class General {
      */
     "restoreSession": boolean;
 
+    /**
+     * StartMinimized starts without showing the window: minimized to the
+     * taskbar, or hidden in the tray when the tray icon is on.
+     */
+    "startMinimized": boolean;
+
+    /**
+     * Tray shows an icon in the notification area.
+     */
+    "tray": boolean;
+
+    /**
+     * CloseToTray makes the close button hide the window instead of quitting.
+     * It only means something while Tray is on.
+     */
+    "closeToTray": boolean;
+
+    /**
+     * GlobalShortcut is an accelerator such as "Ctrl+Alt+D" that shows or
+     * hides the window from anywhere. Empty means none.
+     */
+    "globalShortcut": string;
+
     /** Creates a new General instance. */
     constructor($$source: Partial<General> = {}) {
         if (!("restoreSession" in $$source)) {
             this["restoreSession"] = false;
+        }
+        if (!("startMinimized" in $$source)) {
+            this["startMinimized"] = false;
+        }
+        if (!("tray" in $$source)) {
+            this["tray"] = false;
+        }
+        if (!("closeToTray" in $$source)) {
+            this["closeToTray"] = false;
+        }
+        if (!("globalShortcut" in $$source)) {
+            this["globalShortcut"] = "";
         }
 
         Object.assign(this, $$source);

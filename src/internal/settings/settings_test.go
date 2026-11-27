@@ -114,3 +114,56 @@ func TestLoadNullPerDocsetBecomesEmptyMap(t *testing.T) {
 		t.Fatalf("PerDocset must never be nil after Load: %+v, %v", got.Fonts, err)
 	}
 }
+
+func TestNormalizeShortcutAndTray(t *testing.T) {
+	s := Default()
+	s.General.GlobalShortcut = "  Ctrl+Alt+D "
+	s.General.Tray = false
+	s.General.CloseToTray = true
+	if err := s.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if s.General.GlobalShortcut != "Ctrl+Alt+D" {
+		t.Errorf("shortcut not trimmed: %q", s.General.GlobalShortcut)
+	}
+	if s.General.CloseToTray {
+		t.Error("CloseToTray must be off while there is no tray icon")
+	}
+
+	s.General.Tray, s.General.CloseToTray = true, true
+	if err := s.Normalize(); err != nil || !s.General.CloseToTray {
+		t.Errorf("CloseToTray must survive when the tray is on: %v", err)
+	}
+
+	for _, bad := range []string{"Ctrl+Alt+D; rm", "Ctrl-Alt-D", "Ctrl+Alt+" + strings.Repeat("x", 40)} {
+		s := Default()
+		s.General.GlobalShortcut = bad
+		if err := s.Normalize(); err == nil {
+			t.Errorf("shortcut %q should be rejected", bad)
+		}
+	}
+}
+
+func TestWindowStateRoundTripAndBadFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "window.json")
+	if _, ok := LoadWindowState(path); ok {
+		t.Fatal("a missing file means no remembered state")
+	}
+	want := WindowState{X: 120, Y: 80, Width: 1100, Height: 700, Maximised: true}
+	if err := SaveWindowState(path, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := LoadWindowState(path); !ok || got != want {
+		t.Fatalf("round trip = %+v, %v; want %+v", got, ok, want)
+	}
+	for name, content := range map[string]string{"junk": "{nope", "zero size": `{"x":1,"y":2,"width":0,"height":0}`} {
+		bad := filepath.Join(dir, name+".json")
+		if err := os.WriteFile(bad, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := LoadWindowState(bad); ok {
+			t.Errorf("%s must not count as a remembered state", name)
+		}
+	}
+}

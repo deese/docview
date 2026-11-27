@@ -2,13 +2,18 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"docview/internal/settings"
 )
 
 //go:embed all:frontend/dist
@@ -60,17 +65,16 @@ func main() {
 		},
 	})
 
-	app.window = wails.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "Docview",
-		Width:            1280,
-		Height:           820,
-		MinWidth:         720,
-		MinHeight:        480,
-		Frameless:        true,
-		BackgroundColour: application.NewRGB(20, 23, 27),
-		URL:              "/",
-		Windows:          application.WindowsWindow{Theme: application.SystemDefault},
-	})
+	statePath := filepath.Join(filepath.Dir(app.settingsPath), "window.json")
+	state, hasState := settings.LoadWindowState(statePath)
+	prefs := app.Settings().General
+	app.window = wails.Window.NewWithOptions(windowOptions(pointOnMonitor, prefs, state, hasState))
+
+	app.shell = newShell(wails, app.window, statePath, func() settings.General { return app.Settings().General })
+	app.window.RegisterHook(events.Common.WindowClosing, app.shell.onClosing)
+	if err := app.shell.apply(prefs); err != nil {
+		fmt.Fprintln(os.Stderr, "docview:", err) // e.g. the shortcut is taken; the app still starts
+	}
 
 	if err := wails.Run(); err != nil {
 		log.Fatal(err)
