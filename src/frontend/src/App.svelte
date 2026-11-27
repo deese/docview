@@ -55,6 +55,49 @@
 
   const activeTab = $derived(tabs.find((t) => t.id === activeId))
   const outline = $derived(outlines[activeId] ?? [])
+
+  // --- width of the "En esta página" panel, adjustable by dragging its edge ------
+
+  const OUTLINE_MIN = 140
+  const OUTLINE_MAX = 520
+  const OUTLINE_DEFAULT = 200
+  const OUTLINE_STEP = 16
+  // The rest of the layout (icon rail, navigator) and a usable page keep this much.
+  const FIXED_COLUMNS = 56 + 320
+  const MIN_PAGE_WIDTH = 240
+
+  const clampOutline = (width: number, max = OUTLINE_MAX) => Math.round(Math.min(max, Math.max(OUTLINE_MIN, width)))
+  const savedOutline = Number(loadJSON<number>('docview.outline-width', OUTLINE_DEFAULT))
+  let outlineWidth = $state(clampOutline(Number.isFinite(savedOutline) ? savedOutline : OUTLINE_DEFAULT))
+  let appEl = $state<HTMLElement>()
+  let resizing = $state(false)
+
+  // The widest the panel may be right now: it must leave room for the page.
+  const outlineMax = () => Math.min(OUTLINE_MAX, (appEl?.clientWidth ?? 0) - FIXED_COLUMNS - MIN_PAGE_WIDTH)
+
+  // The pointer is captured by the handle, so the drag keeps working while it
+  // moves over the page, which would otherwise swallow the mouse events.
+  function startResize(ev: PointerEvent) {
+    ;(ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId)
+    resizing = true
+    ev.preventDefault()
+  }
+
+  function moveResize(ev: PointerEvent) {
+    if (!resizing || !appEl) return
+    outlineWidth = clampOutline(appEl.getBoundingClientRect().right - ev.clientX, outlineMax())
+  }
+
+  const endResize = () => (resizing = false)
+
+  function resizeKey(ev: KeyboardEvent) {
+    const delta = ev.key === 'ArrowLeft' ? OUTLINE_STEP : ev.key === 'ArrowRight' ? -OUTLINE_STEP : 0
+    if (!delta) return
+    ev.preventDefault()
+    outlineWidth = clampOutline(outlineWidth + delta, outlineMax())
+  }
+
+  $effect(() => saveJSON('docview.outline-width', outlineWidth))
   const totalSymbols = $derived(docsets.reduce((n, d) => n + d.entries, 0))
   const scopeKeyword = $derived(scope ? docsets.find((d) => d.id === scope)?.keywords[0] : undefined)
 
@@ -708,7 +751,7 @@
     </div>
   </header>
 
-  <div class="app">
+  <div class="app" class:resizing bind:this={appEl} style:--outline-w="{outlineWidth}px">
     <nav class="rail" aria-label="Docsets">
       <div class="rail-list">
         {#each docsets as d (d.id)}
@@ -850,6 +893,16 @@
         <p class="none">Sin encabezados</p>
       {/each}
     </aside>
+
+    <!-- Not inside the aside: that scrolls and clips, and the handle must overlap its edge.
+         A focusable separator with a value is the WAI-ARIA "window splitter" pattern, which
+         Svelte's accessibility check does not know, hence the two ignores. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="grip" class:active={resizing} role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="Ancho del panel «En esta página»" aria-valuenow={outlineWidth} aria-valuemin={OUTLINE_MIN} aria-valuemax={OUTLINE_MAX}
+         style:right="min({outlineWidth}px, 45%)" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"
+         onpointerdown={startResize} onpointermove={moveResize} onpointerup={endResize} onpointercancel={endResize}
+         ondblclick={() => (outlineWidth = OUTLINE_DEFAULT)} onkeydown={resizeKey}></div>
   </div>
 
   <footer class="status">
@@ -919,7 +972,12 @@
   .winctl button:hover { background: var(--line); color: var(--fg); }
   .winctl .close:hover { background: #c42b1c; color: #fff; }
 
-  .app { display: grid; grid-template-columns: 56px 320px minmax(0, 1fr) 200px; flex: 1; min-height: 0; }
+  .app { position: relative; display: grid; grid-template-columns: 56px 320px minmax(0, 1fr) min(var(--outline-w, 200px), 45%); flex: 1; min-height: 0; }
+  .app.resizing { user-select: none; cursor: col-resize; }
+  /* A wide strip to grab, with a thin line that shows on hover, centered on the panel's border. */
+  .grip { position: absolute; top: 0; bottom: 0; width: 9px; transform: translateX(4px); cursor: col-resize; z-index: 3; touch-action: none; outline: 0; }
+  .grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); background: transparent; transition: background .12s; }
+  .grip:hover::after, .grip.active::after, .grip:focus-visible::after { background: var(--accent); }
 
   /* Docset rail */
   .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
@@ -998,6 +1056,6 @@
 
   @media (max-width: 1000px) {
     .app { grid-template-columns: 56px 280px minmax(0, 1fr); }
-    .outline { display: none; }
+    .outline, .grip { display: none; }
   }
 </style>
