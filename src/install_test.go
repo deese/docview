@@ -131,6 +131,9 @@ func TestCatalogAndInstall(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Hello") {
 		t.Fatalf("installed docset not served: %d %s", rec.Code, rec.Body.String())
 	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "connect-src 'self'") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("documentation pages must carry the CSP and nosniff headers, got %q", csp)
+	}
 }
 
 func TestUpdateAndUninstall(t *testing.T) {

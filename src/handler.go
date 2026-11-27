@@ -17,8 +17,15 @@ import (
 var readerAssets embed.FS
 
 const (
-	docPrefix    = "/d/"
-	iconPrefix   = "/_icon/"
+	docPrefix  = "/d/"
+	iconPrefix = "/_icon/"
+	// docCSP keeps documentation pages offline: they may run their own scripts
+	// and styles but cannot contact other hosts, load remote scripts, or submit
+	// forms elsewhere. This blocks tracking and exfiltration; it does not stop
+	// a page from reaching the app shell, which shares its origin.
+	docCSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+		"style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; " +
+		"base-uri 'self'; form-action 'self'"
 	readerPrefix = "/_dv/"
 	injectedTags = `<link rel="stylesheet" href="/_dv/reader.css"><script src="/_dv/reader.js"></script>`
 )
@@ -106,6 +113,8 @@ func (h docHandler) serveDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Security-Policy", docCSP)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(data)
 }
 

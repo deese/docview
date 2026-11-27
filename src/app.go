@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -299,7 +300,26 @@ func (a *App) emit(name string, data any) {
 	}
 }
 
-// OpenExternal opens a URL in the system browser.
-func (a *App) OpenExternal(url string) {
-	runtime.BrowserOpenURL(a.ctx, url)
+// OpenExternal opens an http(s) URL in the system browser. Documentation pages
+// can call this binding directly, so it allows web URLs only: Wails itself
+// refuses just a few schemes, and anything else would reach the Windows shell.
+func (a *App) OpenExternal(rawURL string) error {
+	target, err := externalURL(rawURL)
+	if err != nil {
+		return err
+	}
+	runtime.BrowserOpenURL(a.ctx, target)
+	return nil
+}
+
+// externalURL returns rawURL normalized when it is a plain http(s) link.
+func externalURL(rawURL string) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL: %w", err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("refusing to open %q: only http and https links are allowed", u.Scheme+":")
+	}
+	return u.String(), nil
 }

@@ -455,7 +455,7 @@
         break
       }
       case 'external':
-        OpenExternal(data.href)
+        OpenExternal(String(data.href)).catch(() => {}) // refused links are simply ignored
         break
       case 'key':
         handleShortcut(data.key)
