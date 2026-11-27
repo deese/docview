@@ -11,8 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"docview/internal/catalog"
 	"docview/internal/docset"
@@ -39,7 +38,8 @@ type DocsetInfo struct {
 
 // App is the object bound to the frontend.
 type App struct {
-	ctx      context.Context
+	ctx      context.Context // set once the service starts; nil in tests
+	window   *application.WebviewWindow
 	cacheDir string
 	dirs     []string
 
@@ -74,6 +74,18 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.ensureLoaded()
 	go a.prepareAll() // pack tarix docsets now so the first click is instant
+}
+
+// ServiceStartup is called by Wails when the application starts.
+func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	a.startup(ctx)
+	return nil
+}
+
+// ServiceShutdown is called by Wails when the application exits.
+func (a *App) ServiceShutdown() error {
+	a.shutdown(nil)
+	return nil
 }
 
 // ensureLoaded blocks until the first docset scan has finished. The frontend
@@ -120,14 +132,17 @@ func (a *App) StartupQuery() string { return queryFromArgs(os.Args[1:]) }
 
 // handleSecondInstance runs when docview is launched again while already open:
 // it brings the existing window forward and passes on the command-line query.
-func (a *App) handleSecondInstance(data options.SecondInstanceData) {
-	if a.ctx == nil {
+func (a *App) handleSecondInstance(data application.SecondInstanceData) {
+	if a.window == nil {
 		return
 	}
-	runtime.WindowUnminimise(a.ctx)
-	runtime.Show(a.ctx)
-	if q := queryFromArgs(data.Args); q != "" {
-		a.emit("open:query", q)
+	a.window.Restore()
+	a.window.Focus()
+	// Unlike Wails v2, Args includes the executable path as its first element.
+	if len(data.Args) > 1 {
+		if q := queryFromArgs(data.Args[1:]); q != "" {
+			a.emit("open:query", q)
+		}
 	}
 }
 
@@ -296,7 +311,7 @@ func (a *App) prepareAll() {
 // runtime (tests).
 func (a *App) emit(name string, data any) {
 	if a.ctx != nil {
-		runtime.EventsEmit(a.ctx, name, data)
+		application.Get().Event.Emit(name, data)
 	}
 }
 
@@ -308,8 +323,7 @@ func (a *App) OpenExternal(rawURL string) error {
 	if err != nil {
 		return err
 	}
-	runtime.BrowserOpenURL(a.ctx, target)
-	return nil
+	return application.Get().Browser.OpenURL(target)
 }
 
 // externalURL returns rawURL normalized when it is a plain http(s) link.

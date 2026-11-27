@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Catalog, RefreshCatalog, Uninstall } from '../wailsjs/go/main/App.js'
-  import type { main } from '../wailsjs/go/models'
+  import { Catalog, RefreshCatalog, Uninstall } from '../bindings/docview/app'
+  import type { CatalogItem, DocsetInfo } from '../bindings/docview/models'
   import { finished, percent, runInstall, runUpdate, transferErrors, transfers } from './transfers.svelte'
 
   let { docsets, onclose, oninstalled, onupdated, onremoved }: {
-    docsets: main.DocsetInfo[]
+    docsets: DocsetInfo[]
     onclose: () => void
     oninstalled: () => void
     onupdated: (id: string) => void
@@ -19,7 +19,7 @@
 
   const MAX_ROWS = 200
 
-  let items = $state<main.CatalogItem[]>([])
+  let items = $state<CatalogItem[]>([])
   let filter = $state('')
   let loading = $state(true)
   let loadError = $state('')
@@ -51,7 +51,7 @@
     filterInput?.focus()
   }
 
-  const install = (item: main.CatalogItem) => runInstall(item, oninstalled)
+  const install = (item: CatalogItem) => runInstall(item, oninstalled)
 
   let checking = $state(false)
   let checkMessage = $state('')
@@ -72,10 +72,10 @@
     }
   }
 
-  const update = (item: main.CatalogItem) => runUpdate(item, () => onupdated(item.id))
+  const update = (item: CatalogItem) => runUpdate(item, () => onupdated(item.id))
 
   // Two clicks: the first arms the button, the second deletes.
-  async function uninstall(d: main.DocsetInfo) {
+  async function uninstall(d: DocsetInfo) {
     if (confirming !== d.id) {
       confirming = d.id
       return

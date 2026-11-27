@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Docsets, Entries, Open, OpenExternal, Search, StartupQuery, Types } from '../wailsjs/go/main/App.js'
-  import { EventsOn, Quit, WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime.js'
-  import type { main, search } from '../wailsjs/go/models'
+  import { Docsets, Entries, Open, OpenExternal, Search, StartupQuery, Types } from '../bindings/docview/app'
+  import { Application, Window } from '@wailsio/runtime'
+  import type { DocsetInfo, TypeInfo } from '../bindings/docview/models'
+  import type { Result } from '../bindings/docview/internal/search/models'
+  import { onEvent } from './events'
   import { typeColors } from './typeColors'
   import Catalog from './Catalog.svelte'
   import { loadJSON, saveJSON } from './storage'
@@ -14,10 +16,10 @@
   type Tab = { id: number; title: string; docset: string; url: string; path: string; nav?: Nav }
   type Heading = { text: string; level: number; el: Element }
 
-  let docsets = $state<main.DocsetInfo[]>([])
+  let docsets = $state<DocsetInfo[]>([])
   let query = $state('')
   let scope = $state<string | null>(null)
-  let results = $state<search.Result[]>([])
+  let results = $state<Result[]>([])
   let selected = $state(0)
   let searchMs = $state(0)
   let tabs = $state<Tab[]>([])
@@ -52,8 +54,8 @@
 
   // Caches are keyed by docset (and type), so switching scope or tab never
   // discards what was already loaded.
-  let typesCache = $state.raw<Record<string, main.TypeInfo[]>>({})
-  let entriesCache = $state.raw<Record<string, search.Result[]>>({})
+  let typesCache = $state.raw<Record<string, TypeInfo[]>>({})
+  let entriesCache = $state.raw<Record<string, Result[]>>({})
   let openTypes = $state<Record<string, boolean>>({})
   const types = $derived(scope ? (typesCache[scope] ?? []) : [])
   // The bookmark list shows when asked for (star in the rail) and, as a default
@@ -92,7 +94,7 @@
   }
 
   // The entry shown in the active tab is highlighted in the navigator.
-  const isCurrent = (r: search.Result) => !!activeTab && r.docsetId === activeTab.docset && r.path === activeTab.path
+  const isCurrent = (r: Result) => !!activeTab && r.docsetId === activeTab.docset && r.path === activeTab.path
 
   // --- per-tab navigator state --------------------------------------------
   // Each tab remembers its query, scope, expanded types, selection and scroll,
@@ -406,7 +408,7 @@
 
   // --- tabs and navigation -----------------------------------------------
 
-  async function openResult(r: search.Result, inNewTab: boolean) {
+  async function openResult(r: Result, inNewTab: boolean) {
     await openPath(r.docsetId, r.path, r.name, inNewTab)
   }
 
@@ -604,8 +606,8 @@
       handleZoomWheel(ev.deltaY)
     }
     window.addEventListener('wheel', onWheel, { passive: false })
-    const stopProgress = EventsOn('pack:progress', (p: { id: string; files: number }) => (progress[p.id] = p.files))
-    const stopDone = EventsOn('pack:done', async (p: { id: string }) => {
+    const stopProgress = onEvent('pack:progress', (p: { id: string; files: number }) => (progress[p.id] = p.files))
+    const stopDone = onEvent('pack:done', async (p: { id: string }) => {
       delete progress[p.id]
       docsets = (await Docsets()) ?? [] // refresh the "ready" flags
     })
@@ -614,7 +616,7 @@
       await restoreSession()
       await openQuery(await StartupQuery())
     })
-    const stopQuery = EventsOn('open:query', (q: string) => openQuery(q))
+    const stopQuery = onEvent('open:query', (q: string) => openQuery(q))
     const stopTransfers = listenTransfers() // install/update progress, shown even with the dialog closed
     focusSearch()
     return () => {
@@ -652,7 +654,7 @@
 {/if}
 
 <div class="window">
-  <header class="titlebar" style="--wails-draggable: drag" ondblclick={WindowToggleMaximise} role="presentation">
+  <header class="titlebar" style="--wails-draggable: drag" ondblclick={() => Window.ToggleMaximise()} role="presentation">
     <div class="histctl" style="--wails-draggable: no-drag" ondblclick={(e) => e.stopPropagation()} role="presentation">
       <button aria-label="Atrás" title="Atrás (Alt+←)" disabled={!activeTab} onclick={() => goHistory(-1)}>&#8592;</button>
       <button aria-label="Adelante" title="Adelante (Alt+→)" disabled={!activeTab} onclick={() => goHistory(1)}>&#8594;</button>
@@ -673,9 +675,9 @@
     </div>
     <div class="drag-gap"></div>
     <div class="winctl" style="--wails-draggable: no-drag" ondblclick={(e) => e.stopPropagation()} role="presentation">
-      <button aria-label="Minimizar" onclick={WindowMinimise}>&#8212;</button>
-      <button aria-label="Maximizar" onclick={WindowToggleMaximise}>&#9633;</button>
-      <button class="close" aria-label="Cerrar" onclick={Quit}>&#10005;</button>
+      <button aria-label="Minimizar" onclick={() => Window.Minimise()}>&#8212;</button>
+      <button aria-label="Maximizar" onclick={() => Window.ToggleMaximise()}>&#9633;</button>
+      <button class="close" aria-label="Cerrar" onclick={() => Application.Quit()}>&#10005;</button>
     </div>
   </header>
 

@@ -2,11 +2,11 @@ package main
 
 import (
 	"embed"
+	"io/fs"
+	"log"
+	"net/http"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 //go:embed all:frontend/dist
@@ -15,31 +15,41 @@ var assets embed.FS
 func main() {
 	app := NewApp()
 
-	err := wails.Run(&options.App{
-		Title:     "Docview",
-		Width:     1280,
-		Height:    820,
-		MinWidth:  720,
-		MinHeight: 480,
-		Frameless: true,
-		AssetServer: &assetserver.Options{
-			Assets:  assets,
-			Handler: docHandler{app: app},
+	frontend, err := fs.Sub(assets, "frontend/dist")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	wails := application.New(application.Options{
+		Name:        "Docview",
+		Description: "Offline documentation browser for Dash docsets",
+		Services:    []application.Service{application.NewService(app)},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(frontend),
+			// Documentation pages, icons and reader assets are served by docHandler;
+			// everything else falls through to the embedded frontend.
+			Middleware: func(next http.Handler) http.Handler { return docHandler{app: app, next: next} },
 		},
 		// A second launch (for example `docview py:split`) reuses this window.
-		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId:               "7c1f4a52-9d3e-4b8a-a6f0-2e5d8c91b347",
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID:               "7c1f4a52-9d3e-4b8a-a6f0-2e5d8c91b347",
 			OnSecondInstanceLaunch: app.handleSecondInstance,
 		},
-		BackgroundColour: &options.RGBA{R: 20, G: 23, B: 27, A: 255},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
-		Bind:             []interface{}{app},
-		Windows: &windows.Options{
-			Theme: windows.SystemDefault,
-		},
 	})
-	if err != nil {
-		println("Error:", err.Error())
+
+	app.window = wails.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "Docview",
+		Width:            1280,
+		Height:           820,
+		MinWidth:         720,
+		MinHeight:        480,
+		Frameless:        true,
+		BackgroundColour: application.NewRGB(20, 23, 27),
+		URL:              "/",
+		Windows:          application.WindowsWindow{Theme: application.SystemDefault},
+	})
+
+	if err := wails.Run(); err != nil {
+		log.Fatal(err)
 	}
 }

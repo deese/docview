@@ -32,7 +32,10 @@ const (
 
 // docHandler serves documentation pages from the loaded docsets and the
 // reader assets injected into them.
-type docHandler struct{ app *App }
+type docHandler struct {
+	app  *App
+	next http.Handler // the embedded frontend; nil in tests
+}
 
 func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
@@ -42,6 +45,8 @@ func (h docHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveDoc(w, r)
 	case strings.HasPrefix(r.URL.Path, iconPrefix):
 		h.serveIcon(w, r)
+	case h.next != nil:
+		h.next.ServeHTTP(w, r)
 	default:
 		http.NotFound(w, r)
 	}

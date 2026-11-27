@@ -1,9 +1,9 @@
 // Downloads in flight (installs and updates). This state lives outside the
 // catalog dialog on purpose: the backend keeps downloading when the dialog is
 // closed, so the progress must survive it and stay visible elsewhere.
-import { Install, Update } from '../wailsjs/go/main/App.js'
-import { EventsOn } from '../wailsjs/runtime/runtime.js'
-import type { main } from '../wailsjs/go/models'
+import { Install, Update } from '../bindings/docview/app'
+import { onEvent } from './events'
+import type { CatalogItem } from '../bindings/docview/models'
 
 export type Transfer = { title: string; kind: 'install' | 'update'; done: number; total: number }
 
@@ -15,7 +15,7 @@ export const finished = $state({ count: 0 })
 
 // Subscribes to the backend progress events; returns the unsubscribe function.
 export function listenTransfers(): () => void {
-  return EventsOn('install:progress', (p: { name: string; done: number; total: number }) => {
+  return onEvent('install:progress', (p: { name: string; done: number; total: number }) => {
     const t = transfers[p.name]
     if (!t) return
     t.done = p.done
@@ -25,7 +25,7 @@ export function listenTransfers(): () => void {
 
 async function run(
   kind: Transfer['kind'],
-  item: main.CatalogItem,
+  item: CatalogItem,
   call: () => Promise<void>,
   onDone: () => void | Promise<void>,
 ) {
@@ -47,10 +47,10 @@ async function run(
   }
 }
 
-export const runInstall = (item: main.CatalogItem, onDone: () => void | Promise<void>) =>
+export const runInstall = (item: CatalogItem, onDone: () => void | Promise<void>) =>
   run('install', item, () => Install(item.name), onDone)
 
-export const runUpdate = (item: main.CatalogItem, onDone: () => void | Promise<void>) =>
+export const runUpdate = (item: CatalogItem, onDone: () => void | Promise<void>) =>
   run('update', item, () => Update(item.name), onDone)
 
 // Percentage of one transfer, or null while the total size is unknown.
