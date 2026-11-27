@@ -14,9 +14,33 @@
     applyTheme(fromFrame || parent.document.documentElement.getAttribute("data-theme"));
   } catch (e) {}
 
+  // Text zoom: the shell owns the level, the page only applies it (CSS zoom).
+  function applyZoom(percent) {
+    var n = Number(percent);
+    if (n >= 25 && n <= 500) root.style.zoom = String(n / 100);
+  }
+
+  try {
+    var zoomFromFrame = window.frameElement && window.frameElement.getAttribute("data-dv-zoom");
+    if (zoomFromFrame) applyZoom(zoomFromFrame);
+  } catch (e) {}
+
   window.addEventListener("message", function (ev) {
-    if (ev.data && ev.data.type === "theme") applyTheme(ev.data.theme);
+    if (!ev.data) return;
+    if (ev.data.type === "theme") applyTheme(ev.data.theme);
+    else if (ev.data.type === "zoom") applyZoom(ev.data.zoom);
   });
+
+  // Ctrl + wheel zooms; the shell turns wheel movement into zoom steps.
+  document.addEventListener(
+    "wheel",
+    function (ev) {
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+      ev.preventDefault();
+      parent.postMessage({ type: "zoomwheel", deltaY: ev.deltaY }, "*");
+    },
+    { passive: false }
+  );
 
   // Report location and title so the shell can label tabs and the outline.
   function report() {
@@ -38,10 +62,14 @@
 
   // Keep the shortcuts working while the documentation has focus.
   var ctrlKeys = ["k", "w", "t", "f"];
+  var zoomKeys = { "+": "zoomin", "=": "zoomin", Add: "zoomin", "-": "zoomout", _: "zoomout", Subtract: "zoomout", "0": "zoomreset" };
   document.addEventListener("keydown", function (ev) {
     if ((ev.ctrlKey || ev.metaKey) && ctrlKeys.indexOf(ev.key.toLowerCase()) >= 0) {
       ev.preventDefault();
       parent.postMessage({ type: "key", key: ev.key.toLowerCase() }, "*");
+    } else if ((ev.ctrlKey || ev.metaKey) && zoomKeys[ev.key]) {
+      ev.preventDefault();
+      parent.postMessage({ type: "key", key: zoomKeys[ev.key] }, "*");
     } else if (ev.altKey && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
       ev.preventDefault();
       parent.postMessage({ type: "key", key: ev.key === "ArrowLeft" ? "back" : "forward" }, "*");

@@ -207,6 +207,45 @@
     originalColors = { ...originalColors, [activeTab.docset]: !originalColors[activeTab.docset] }
   }
 
+  // --- text zoom of the documentation ----------------------------------------
+
+  const ZOOM_STEPS = [50, 67, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300]
+  const ZOOM_KEYS: Record<string, string> = {
+    '+': 'zoomin', '=': 'zoomin', Add: 'zoomin',
+    '-': 'zoomout', _: 'zoomout', Subtract: 'zoomout',
+    '0': 'zoomreset',
+  }
+  const savedZoom = loadJSON<number>('docview.zoom', 100)
+  let zoom = $state(ZOOM_STEPS.includes(savedZoom) ? savedZoom : 100)
+  let wheelAccum = 0
+
+  function stepZoom(direction: -1 | 1) {
+    const next = ZOOM_STEPS.indexOf(zoom) + direction
+    zoom = ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, next))]
+  }
+
+  // A wheel notch is about 100 units; touchpads send many small ones, so
+  // movement is accumulated and each ~60 units is one zoom step.
+  function handleZoomWheel(deltaY: number) {
+    wheelAccum += deltaY
+    if (Math.abs(wheelAccum) < 60) return
+    stepZoom(wheelAccum < 0 ? 1 : -1)
+    wheelAccum = 0
+  }
+
+  // Same pattern as the theme: attribute for first paint, message for pages already loaded.
+  function pushZoom(tabId: number) {
+    const el = frames.get(tabId)
+    if (!el) return
+    el.dataset.dvZoom = String(zoom)
+    el.contentWindow?.postMessage({ type: 'zoom', zoom }, '*')
+  }
+
+  $effect(() => {
+    saveJSON('docview.zoom', zoom)
+    for (const t of tabs) pushZoom(t.id)
+  })
+
   // --- history, bookmarks, find in page ------------------------------------
 
   const goHistory = (delta: -1 | 1) => frames.get(activeId)?.contentWindow?.history.go(delta)
@@ -429,7 +468,11 @@
   function frame(node: HTMLIFrameElement, id: number) {
     frames.set(id, node)
     node.dataset.dvTheme = effectiveTheme(tabs.find((t) => t.id === id)?.docset)
-    node.addEventListener('load', () => pushTheme(id))
+    node.dataset.dvZoom = String(zoom)
+    node.addEventListener('load', () => {
+      pushTheme(id)
+      pushZoom(id)
+    })
     return { destroy: () => frames.delete(id) }
   }
 
@@ -465,6 +508,9 @@
         break
       case 'key':
         handleShortcut(data.key)
+        break
+      case 'zoomwheel':
+        if (typeof data.deltaY === 'number') handleZoomWheel(data.deltaY)
         break
     }
   }
@@ -507,6 +553,9 @@
     if (key === 'k') focusSearch()
     else if (key === 'w' && activeId) closeTab(activeId)
     else if (key === 't') newTab()
+    else if (key === 'zoomin') stepZoom(1)
+    else if (key === 'zoomout') stepZoom(-1)
+    else if (key === 'zoomreset') zoom = 100
     else if (key === 'f') openFind()
     else if (key === 'back') goHistory(-1)
     else if (key === 'forward') goHistory(1)
@@ -517,6 +566,9 @@
     if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't', 'f'].includes(ev.key.toLowerCase())) {
       ev.preventDefault()
       handleShortcut(ev.key.toLowerCase())
+    } else if ((ev.ctrlKey || ev.metaKey) && ZOOM_KEYS[ev.key]) {
+      ev.preventDefault()
+      handleShortcut(ZOOM_KEYS[ev.key])
     } else if (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
       ev.preventDefault()
       handleShortcut(ev.key === 'ArrowLeft' ? 'back' : 'forward')
@@ -545,6 +597,13 @@
     applyTheme(media.matches)
     media.addEventListener('change', onTheme)
     window.addEventListener('message', onFrameMessage)
+    // Ctrl + wheel outside the page (panels, empty state) zooms the documentation too.
+    const onWheel = (ev: WheelEvent) => {
+      if (!ev.ctrlKey && !ev.metaKey) return
+      ev.preventDefault()
+      handleZoomWheel(ev.deltaY)
+    }
+    window.addEventListener('wheel', onWheel, { passive: false })
     const stopProgress = EventsOn('pack:progress', (p: { id: string; files: number }) => (progress[p.id] = p.files))
     const stopDone = EventsOn('pack:done', async (p: { id: string }) => {
       delete progress[p.id]
@@ -561,6 +620,7 @@
     return () => {
       media.removeEventListener('change', onTheme)
       window.removeEventListener('message', onFrameMessage)
+      window.removeEventListener('wheel', onWheel)
       stopProgress()
       stopDone()
       stopQuery()
@@ -772,6 +832,9 @@
         <button class="link" onclick={() => (showCatalog = true)}>Gestionar docsets</button></span>
     {/if}
     <span>
+      {#if activeTab}
+        <button class="link" onclick={() => (zoom = 100)} title="Zoom del texto: Ctrl + rueda, Ctrl + +/−. Clic o Ctrl + 0 para restablecer">{zoom} %</button> ·
+      {/if}
       {#if activeTab && darkMode}
         <button class="link" onclick={toggleOriginalColors}
                 title="Alterna entre invertir los colores de este docset o mostrarlos tal cual">
