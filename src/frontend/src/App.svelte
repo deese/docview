@@ -185,7 +185,7 @@
   }
 
   // 'dark' inverts the page with a CSS filter, 'native' lets Chromium darken it
-  // (experimental, see NativeDark in Go), 'light' shows it as authored.
+  // (the default, see NativeDark in Go), 'light' shows it as authored.
   const effectiveTheme = (docsetId: string | undefined) =>
     darkMode && !(docsetId && originalColors[docsetId]) ? (nativeDark ? 'native' : 'dark') : 'light'
 
@@ -617,11 +617,11 @@
     })
     Docsets().then(async (d) => {
       docsets = d ?? []
+      nativeDark = await NativeDark() // known before any page opens, so none flashes the wrong theme
       await restoreSession()
       await openQuery(await StartupQuery())
     })
     const stopQuery = onEvent('open:query', (q: string) => openQuery(q))
-    NativeDark().then((on) => (nativeDark = on))
     const stopTransfers = listenTransfers() // install/update progress, shown even with the dialog closed
     focusSearch()
     return () => {
@@ -844,8 +844,8 @@
       {/if}
       {#if activeTab && darkMode}
         <button class="link" onclick={toggleOriginalColors}
-                title="Alterna entre invertir los colores de este docset o mostrarlos tal cual">
-          {originalColors[activeTab.docset] ? 'Colores originales' : 'Colores invertidos'}
+                title="Alterna entre el modo oscuro y los colores originales de este docset">
+          {originalColors[activeTab.docset] ? 'Colores originales' : nativeDark ? 'Modo oscuro' : 'Colores invertidos'}
         </button> ·
       {/if}
       Sin conexión

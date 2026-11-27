@@ -14,11 +14,12 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// nativeDarkEnabled reports whether Chromium's own dark mode is on
-// (DOCVIEW_NATIVE_DARK=1). It is an experiment to replace the CSS filter that
-// inverts documentation pages, which forces grayscale text anti-aliasing
-// instead of ClearType.
-func nativeDarkEnabled() bool { return os.Getenv("DOCVIEW_NATIVE_DARK") == "1" }
+// nativeDarkEnabled reports whether documentation pages are darkened by
+// Chromium's own dark mode, the default. A CSS inversion filter does the same
+// job but forces grayscale text anti-aliasing instead of ClearType. Setting
+// DOCVIEW_NATIVE_DARK=0 falls back to the filter, in case the native mode
+// misbehaves on some docset.
+func nativeDarkEnabled() bool { return os.Getenv("DOCVIEW_NATIVE_DARK") != "0" }
 
 // browserArgs lists the extra Chromium switches for WebView2: the dark mode
 // one when enabled, plus anything in extra (DOCVIEW_BROWSER_ARGS, separated by

@@ -126,8 +126,9 @@ func queryFromArgs(args []string) string {
 	return strings.TrimSpace(strings.Join(words, " "))
 }
 
-// NativeDark reports whether Chromium's own dark mode is in use (experimental,
-// DOCVIEW_NATIVE_DARK=1), in which case pages must not be inverted with CSS.
+// NativeDark reports whether Chromium's own dark mode darkens documentation
+// pages (the default; DOCVIEW_NATIVE_DARK=0 turns it off), in which case the
+// pages must not also be inverted with CSS.
 func (a *App) NativeDark() bool { return nativeDarkEnabled() }
 
 // StartupQuery returns the search given on the command line, for example
