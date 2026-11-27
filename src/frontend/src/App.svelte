@@ -55,7 +55,11 @@
   let entriesCache = $state.raw<Record<string, search.Result[]>>({})
   let openTypes = $state<Record<string, boolean>>({})
   const types = $derived(scope ? (typesCache[scope] ?? []) : [])
-  const browsing = $derived(!!scope && !query.trim())
+  // The bookmark list shows when asked for (star in the rail) and, as a default
+  // landing view, when no docset is selected; typing a query always wins.
+  let showBookmarks = $state(false)
+  const showingBookmarks = $derived(!query.trim() && (showBookmarks || !scope))
+  const browsing = $derived(!!scope && !query.trim() && !showBookmarks)
 
   const entryKey = (docsetId: string, type: string) => `${docsetId}\u0000${type}`
 
@@ -79,6 +83,7 @@
 
   function selectDocset(id: string) {
     scope = scope === id ? null : id
+    showBookmarks = false
     query = ''
     openTypes = {}
     if (scope) loadTypes(scope)
@@ -604,18 +609,26 @@
 
   <div class="app">
     <nav class="rail" aria-label="Docsets">
-      {#each docsets as d (d.id)}
-        <button class="ds" class:on={scope === d.id} class:busy={d.id in progress}
-                title={d.id in progress ? `${d.title} (preparando…)` : d.title}
-                onclick={() => selectDocset(d.id)}>
-          {#if d.hasIcon}
-            <img src={`/_icon/${d.id}`} alt="" draggable="false" />
-          {:else}
-            {d.title.slice(0, 2)}
-          {/if}
-        </button>
-      {/each}
-      <button class="ds add" aria-label="Instalar docsets" title="Instalar docsets" onclick={() => (showCatalog = true)}>+</button>
+      <div class="rail-list">
+        {#each docsets as d (d.id)}
+          <button class="ds" class:on={scope === d.id} class:busy={d.id in progress}
+                  title={d.id in progress ? `${d.title} (preparando…)` : d.title}
+                  onclick={() => selectDocset(d.id)}>
+            {#if d.hasIcon}
+              <img src={`/_icon/${d.id}`} alt="" draggable="false" />
+            {:else}
+              {d.title.slice(0, 2)}
+            {/if}
+          </button>
+        {/each}
+      </div>
+      <!-- Pinned outside the scrolling list so they are always reachable. -->
+      <div class="rail-tools">
+        <button class="ds tool" class:on={showBookmarks} aria-pressed={showBookmarks} aria-label="Marcadores"
+                title="Marcadores" onclick={() => (showBookmarks = !showBookmarks)}>★</button>
+        <button class="ds tool manage" aria-label="Gestionar docsets"
+                title="Instalar, actualizar o desinstalar docsets" onclick={() => (showCatalog = true)}>+</button>
+      </div>
     </nav>
 
     <section class="search">
@@ -633,7 +646,20 @@
           <span>{docsets.length} docsets · {totalSymbols.toLocaleString('es-ES')} símbolos</span>
         {/if}
       </div>
-      {#if browsing}
+      {#if showingBookmarks}
+        <ul class="results">
+          <li class="head">Marcadores</li>
+          {#each visibleBookmarks as b (b.docset + '\u0000' + b.path)}
+            <li class="res bm" role="option" aria-selected={false} onclick={() => openPath(b.docset, b.path, b.title, false)} onkeydown={() => {}}>
+              <span class="star on">★</span>
+              <span class="name">{b.title}</span>
+              <span class="src">{titleOf(b.docset).replace(/\s*\(.*\)$/, '')}</span>
+            </li>
+          {:else}
+            <li class="empty">Aún no hay marcadores. Abre una página y pulsa ☆ en la barra superior.</li>
+          {/each}
+        </ul>
+      {:else if browsing}
         <div class="results browse">
           {#each types as t (t.type)}
             <button class="type" aria-expanded={!!openTypes[t.type]} onclick={() => toggleType(t.type)}>
@@ -669,16 +695,6 @@
         {/each}
         {#if query.trim() && !results.length}
           <li class="empty">Sin resultados para «{query.trim()}»</li>
-        {/if}
-        {#if !query.trim() && visibleBookmarks.length}
-          <li class="head">Marcadores</li>
-          {#each visibleBookmarks as b (b.docset + '\u0000' + b.path)}
-            <li class="res bm" role="option" aria-selected={false} onclick={() => openPath(b.docset, b.path, b.title, false)} onkeydown={() => {}}>
-              <span class="star on">★</span>
-              <span class="name">{b.title}</span>
-              <span class="src">{titleOf(b.docset).replace(/\s*\(.*\)$/, '')}</span>
-            </li>
-          {/each}
         {/if}
       </ul>
       {/if}
@@ -736,7 +752,8 @@
     {#if preparing.length}
       <span class="preparing" role="status">Preparando {preparingLabel}</span>
     {:else}
-      <span>{docsets.length} docsets activos · {totalSymbols.toLocaleString('es-ES')} símbolos</span>
+      <span>{docsets.length} docsets activos · {totalSymbols.toLocaleString('es-ES')} símbolos ·
+        <button class="link" onclick={() => (showCatalog = true)}>Gestionar docsets</button></span>
     {/if}
     <span>
       {#if activeTab && darkMode}
@@ -793,13 +810,17 @@
   .app { display: grid; grid-template-columns: 56px 320px minmax(0, 1fr) 200px; flex: 1; min-height: 0; }
 
   /* Docset rail */
-  .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 0; overflow-y: auto; }
+  .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .rail-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 0 8px; }
+  .rail-tools { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0 14px; border-top: 1px solid var(--line); }
   .ds { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font: 500 11px var(--font-code); color: var(--muted); border: 1px solid var(--line); background: var(--win); }
   .ds img { width: 22px; height: 22px; object-fit: contain; }
   .ds:hover { color: var(--fg); }
   .ds.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
-  .ds.busy, .ds.add { border-style: dashed; }
-  .ds.add { background: transparent; font-size: 16px; }
+  .ds.busy { border-style: dashed; }
+  .ds.tool { font-size: 16px; }
+  .ds.tool.manage { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  .ds.tool.manage:hover { background: var(--accent); color: var(--win); }
   .res.cur { box-shadow: inset 2px 0 0 var(--accent); }
   .res.cur .name { font-weight: 600; }
   .preparing { color: var(--accent); }

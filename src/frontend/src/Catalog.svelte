@@ -119,7 +119,7 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
 
 <div class="backdrop" role="presentation" onclick={onclose}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-label="Instalar docsets" tabindex="-1"
+  <div class="dialog" role="dialog" aria-modal="true" aria-label="Docsets" tabindex="-1"
        onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
     <header>
       <h2>Docsets</h2>
