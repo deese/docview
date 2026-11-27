@@ -4,6 +4,22 @@ An offline documentation browser for Windows, compatible with [Dash](https://kap
 
 Built with Go and [Wails v3](https://wails.io) (WebView2), with a Svelte frontend. Windows only.
 
+## Screenshots
+
+Taken from the running app with the Requests docset (dark theme, English).
+
+![Searching across docsets, with matches highlighted and typed icons](docs/screenshots/search.png)
+
+![A page open, the symbol navigator browsing by type, and the outline of the page on the right](docs/screenshots/browse.png)
+
+![Find in page](docs/screenshots/find.png)
+
+| General | Docsets |
+| --- | --- |
+| ![Settings, General tab](docs/screenshots/settings-general.png) | ![Settings, Docsets tab](docs/screenshots/settings-docsets.png) |
+| **Fonts** | **Network** |
+| ![Settings, Fonts tab](docs/screenshots/settings-fonts.png) | ![Settings, Network tab](docs/screenshots/settings-network.png) |
+
 ## Status
 
 Early and used by one person. It covers browsing, searching, installing, updating and removing docsets, and has a settings dialog. The executable is not code-signed.
