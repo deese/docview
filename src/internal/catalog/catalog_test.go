@@ -72,6 +72,35 @@ func goodArchive(t *testing.T) []byte {
 	)
 }
 
+func TestRefreshBypassesCache(t *testing.T) {
+	var hits atomic.Int32
+	srv := fakeServer(t, goodArchive(t), &hits)
+	c := newClient(t, srv)
+	ctx := context.Background()
+
+	for range 2 {
+		if _, err := c.List(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("List should hit the network once and then use the cache, got %d", hits.Load())
+	}
+	if _, err := c.Refresh(ctx); err != nil || hits.Load() != 2 {
+		t.Fatalf("Refresh must refetch despite a fresh cache: hits=%d err=%v", hits.Load(), err)
+	}
+
+	// Offline: List falls back to the stale cache, Refresh reports the failure.
+	srv.Close()
+	c.TTL = 0
+	if _, err := c.List(ctx); err != nil {
+		t.Fatalf("List should fall back to the cached index: %v", err)
+	}
+	if _, err := c.Refresh(ctx); err == nil {
+		t.Fatal("Refresh must fail when the network is down")
+	}
+}
+
 func TestListCachesAndFallsBack(t *testing.T) {
 	var hits atomic.Int32
 	srv := fakeServer(t, goodArchive(t), &hits)

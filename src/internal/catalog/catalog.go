@@ -90,6 +90,21 @@ func (c *Client) List(ctx context.Context) ([]Entry, error) {
 		}
 		return nil, err
 	}
+	return c.parseAndCache(data)
+}
+
+// Refresh refetches the index whatever the age of the cache. Unlike List it
+// never falls back to a stale copy: the caller asked for fresh data and should
+// hear about a failure.
+func (c *Client) Refresh(ctx context.Context) ([]Entry, error) {
+	data, err := c.fetchIndex(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.parseAndCache(data)
+}
+
+func (c *Client) parseAndCache(data []byte) ([]Entry, error) {
 	var entries []Entry
 	if err := json.Unmarshal(data, &entries); err != nil {
 		return nil, fmt.Errorf("parse catalog: %w", err)

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { Catalog, Install, Uninstall, Update } from '../wailsjs/go/main/App.js'
+  import { Catalog, Install, RefreshCatalog, Uninstall, Update } from '../wailsjs/go/main/App.js'
   import { EventsOn } from '../wailsjs/runtime/runtime.js'
   import type { main } from '../wailsjs/go/models'
 
@@ -62,6 +62,25 @@
       errors[item.name] = String(e)
     } finally {
       delete progress[item.name]
+    }
+  }
+
+  let checking = $state(false)
+  let checkMessage = $state('')
+  const updatesAvailable = $derived(items.filter((i) => i.updatable).length)
+
+  // Forces a fresh catalog download; the cached one can be up to 24 h old.
+  async function checkUpdates() {
+    checking = true
+    checkMessage = ''
+    try {
+      items = (await RefreshCatalog()) ?? []
+      const n = items.filter((i) => i.updatable).length
+      checkMessage = n ? `${n} actualización(es) disponible(s)` : 'Todo está al día'
+    } catch (e) {
+      checkMessage = `No se pudo comprobar: ${e}`
+    } finally {
+      checking = false
     }
   }
 
@@ -132,16 +151,31 @@
     </div>
 
     {#if view === 'installed'}
+      <div class="toolbar">
+        <button class="install" disabled={checking} onclick={checkUpdates}>{checking ? 'Comprobando…' : 'Comprobar actualizaciones'}</button>
+        <span class="count">{checkMessage || (updatesAvailable ? `${updatesAvailable} actualización(es) disponible(s)` : 'Datos del catálogo en caché; comprueba para refrescar')}</span>
+      </div>
       <ul>
         {#each docsets as d (d.id)}
+          {@const entry = items.find((i) => i.id === d.id)}
+          {@const upd = entry?.updatable ? entry : undefined}
+          {@const newerElsewhere = !d.removable && entry && d.version && entry.version && entry.version !== d.version}
           <li>
             <div class="info">
               <span class="title">{d.title}</span>
               <span class="meta">{d.version || 'versión desconocida'} · {d.entries.toLocaleString('es-ES')} símbolos{d.removable ? '' : ' · gestionado por Zeal'}</span>
+              {#if newerElsewhere}<span class="meta">Hay una versión más reciente ({entry?.version}); actualízala desde Zeal.</span>{/if}
               {#if errors[d.id]}<span class="rowerr">{errors[d.id]}</span>{/if}
+              {#if upd && errors[upd.name]}<span class="rowerr">{errors[upd.name]}</span>{/if}
             </div>
+            {#if upd}
+              {@const pct = percent(upd.name)}
+              <button class="install" disabled={!!progress[upd.name]} onclick={() => update(upd)}>
+                {progress[upd.name] ? (pct === null ? 'Actualizando…' : `${pct} %`) : `Actualizar a ${upd.version}`}
+              </button>
+            {/if}
             {#if d.removable}
-              <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id}
+              <button class="install danger" class:armed={confirming === d.id} disabled={removing === d.id || (!!upd && !!progress[upd.name])}
                       onclick={() => uninstall(d)} onblur={() => confirming === d.id && (confirming = null)}>
                 {removing === d.id ? 'Borrando…' : confirming === d.id ? '¿Seguro?' : 'Desinstalar'}
               </button>
@@ -230,6 +264,8 @@
   button.install:disabled { opacity: .7; cursor: progress; }
   button.install.danger { border-color: var(--line); background: transparent; color: var(--muted); }
   button.install.danger:hover:not(:disabled), button.install.danger.armed { border-color: #d4493a; background: #d4493a; color: #fff; }
+  .toolbar { display: flex; align-items: center; gap: 12px; }
+  .toolbar .count { flex: 1; min-width: 0; }
   .views { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
   .views button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; margin-bottom: -1px; color: var(--muted); font-weight: 500; }
   .views button:hover { color: var(--fg); }

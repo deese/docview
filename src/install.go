@@ -45,7 +45,24 @@ func (a *App) Catalog() ([]CatalogItem, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load catalog: %w", err)
 	}
+	return a.catalogItems(entries), nil
+}
 
+// RefreshCatalog downloads a fresh catalog index, ignoring the 24 h cache, so
+// new docset versions show up as updates right away. It fails when offline
+// instead of quietly returning the old data.
+func (a *App) RefreshCatalog() ([]CatalogItem, error) {
+	a.ensureLoaded()
+	entries, err := a.catalog.Refresh(a.context())
+	if err != nil {
+		return nil, fmt.Errorf("refresh catalog: %w", err)
+	}
+	return a.catalogItems(entries), nil
+}
+
+// catalogItems turns catalog entries into list rows, marking which are
+// installed and which have a newer version available.
+func (a *App) catalogItems(entries []catalog.Entry) []CatalogItem {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	items := make([]CatalogItem, 0, len(entries))
@@ -63,7 +80,7 @@ func (a *App) Catalog() ([]CatalogItem, error) {
 		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool { return strings.ToLower(items[i].Title) < strings.ToLower(items[j].Title) })
-	return items, nil
+	return items
 }
 
 // Install downloads a docset into the user library and makes it searchable.

@@ -26,6 +26,10 @@ export function OpenExternal(arg1) {
   return window['go']['main']['App']['OpenExternal'](arg1);
 }
 
+export function RefreshCatalog() {
+  return window['go']['main']['App']['RefreshCatalog']();
+}
+
 export function Reload() {
   return window['go']['main']['App']['Reload']();
 }

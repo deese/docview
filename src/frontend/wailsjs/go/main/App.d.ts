@@ -15,6 +15,8 @@ export function Open(arg1:string,arg2:string):Promise<string>;
 
 export function OpenExternal(arg1:string):Promise<void>;
 
+export function RefreshCatalog():Promise<Array<main.CatalogItem>>;
+
 export function Reload():Promise<void>;
 
 export function Search(arg1:string,arg2:number):Promise<Array<search.Result>>;
