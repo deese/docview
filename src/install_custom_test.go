@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"docview/internal/catalog"
+	"docview/internal/core"
 )
 
 func TestInstallFromURLFeedAndUpdate(t *testing.T) {
@@ -31,7 +32,7 @@ func TestInstallFromURLFeedAndUpdate(t *testing.T) {
 	tmp := t.TempDir()
 	cl := catalog.New(filepath.Join(tmp, "catalog.json"))
 	cl.HTTP = srv.Client()
-	app := &App{cacheDir: filepath.Join(tmp, "cache"), dirs: []string{filepath.Join(tmp, "lib")}, catalog: cl}
+	app := &App{lib: core.New(core.Config{CacheDir: filepath.Join(tmp, "cache"), Dirs: []string{filepath.Join(tmp, "lib")}, Catalog: cl})}
 	t.Cleanup(func() { app.shutdown(nil) })
 
 	if _, err := app.InstallFromURL("http://example.com/x.tgz"); err == nil {
@@ -90,7 +91,7 @@ func TestInstallFromURLArchiveAndGuards(t *testing.T) {
 	tmp := t.TempDir()
 	cl := catalog.New(filepath.Join(tmp, "catalog.json"))
 	cl.HTTP = srv.Client()
-	app := &App{cacheDir: filepath.Join(tmp, "cache"), dirs: []string{filepath.Join(tmp, "lib"), filepath.Join(tmp, "zeal")}, catalog: cl}
+	app := &App{lib: core.New(core.Config{CacheDir: filepath.Join(tmp, "cache"), Dirs: []string{filepath.Join(tmp, "lib"), filepath.Join(tmp, "zeal")}, Catalog: cl})}
 	t.Cleanup(func() { app.shutdown(nil) })
 
 	id, err := app.InstallFromURL(srv.URL + "/Fake.tgz")

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"docview/internal/catalog"
+	"docview/internal/core"
 	"docview/internal/netproxy"
 	"docview/internal/settings"
 )
@@ -60,7 +61,7 @@ func TestProxySettingsReachTheCatalog(t *testing.T) {
 	tmp := t.TempDir()
 	cl := catalog.New(filepath.Join(tmp, "catalog.json"))
 	cl.IndexURL = "http://docs.example.invalid/index" // only reachable through the proxy
-	app := &App{catalog: cl, settings: settings.Default(), settingsPath: filepath.Join(tmp, "settings.json")}
+	app := &App{lib: core.New(core.Config{Catalog: cl}), settings: settings.Default(), settingsPath: filepath.Join(tmp, "settings.json")}
 
 	save := func(mutate func(*settings.Proxy)) {
 		t.Helper()
@@ -122,7 +123,7 @@ func TestUnreadableProxyPasswordIsRefused(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	app := &App{
-		catalog:      catalog.New(filepath.Join(tmp, "catalog.json")),
+		lib:          core.New(core.Config{Catalog: catalog.New(filepath.Join(tmp, "catalog.json"))}),
 		settings:     settings.Default(),
 		settingsPath: filepath.Join(tmp, "settings.json"),
 	}
