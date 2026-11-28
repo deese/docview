@@ -138,3 +138,22 @@ func TestRenderBoxesCode(t *testing.T) {
 		t.Error("plain text must not be boxed")
 	}
 }
+
+func TestMarkdown(t *testing.T) {
+	md, err := Markdown([]byte(samplePage), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"# Sample", "[link to other](other.html#frag)", "(https://example.com)", "x = 1\ny = 2"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("%q missing from the Markdown:\n%s", want, md)
+		}
+	}
+	if strings.ContainsAny(md, ""+codeStart+codeEnd) || strings.Contains(md, "\n\n\n") {
+		t.Errorf("markers or runs of blank lines left:\n%s", md)
+	}
+	from, _ := Markdown([]byte(samplePage), "last")
+	if !strings.HasPrefix(from, "### Last") {
+		t.Errorf("must start at the anchor:\n%s", from)
+	}
+}

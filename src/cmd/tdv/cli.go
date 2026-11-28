@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -47,7 +48,7 @@ func listDocsets(lib *core.Library) error {
 
 // printMatch renders the best match of query to stdout. The page is styled
 // when stdout is a terminal and plain text otherwise.
-func printMatch(lib *core.Library, query string, rawHTML bool, width int) error {
+func printMatch(lib *core.Library, query string, rawHTML, markdown bool, width int) error {
 	if query == "" {
 		return errors.New("-p needs a query")
 	}
@@ -62,6 +63,15 @@ func printMatch(lib *core.Library, query string, rawHTML bool, width int) error 
 	}
 	if rawHTML {
 		_, err = os.Stdout.Write(data)
+		return err
+	}
+	if markdown {
+		_, anchor, _ := strings.Cut(best.Path, "#")
+		md, err := termdoc.Markdown(data, anchor)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(os.Stdout, md)
 		return err
 	}
 

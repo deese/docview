@@ -86,6 +86,9 @@ const (
 
 var markerRe = regexp.MustCompile(`[\x{E000}\x{E002}\x{E004}][0-9]+[\x{E001}\x{E003}\x{E005}]`)
 
+// emptyLinkRe is a Markdown link with no text, which shows as nothing.
+var emptyLinkRe = regexp.MustCompile(`\[\s*\]\([^)]*\)`)
+
 func marker(open, close rune, n int) string {
 	return string(open) + strconv.Itoa(n) + string(close)
 }
@@ -107,15 +110,9 @@ func Render(page []byte, opts Options) (*Page, error) {
 	}
 	t := &tagger{}
 	title := t.prepare(doc)
-
-	conv := htmltomarkdown.NewConverter(htmltomarkdown.WithPlugins(
-		base.NewBasePlugin(),
-		commonmark.NewCommonmarkPlugin(),
-		table.NewTablePlugin(),
-	))
-	md, err := conv.ConvertNode(doc)
+	md, err := toMarkdown(doc)
 	if err != nil {
-		return nil, fmt.Errorf("convert page: %w", err)
+		return nil, err
 	}
 
 	width := max(opts.Width, minWidth)
@@ -132,6 +129,80 @@ func Render(page []byte, opts Options) (*Page, error) {
 		return nil, fmt.Errorf("render page: %w", err)
 	}
 	return t.finish(title, boxCode(string(out), width, opts.Style), opts.Style), nil
+}
+
+// Markdown is the page cleaned up and converted to Markdown, with its links
+// as written, for another renderer (glow). Given an anchor the page has, it
+// starts at the line that anchor ends up on.
+func Markdown(page []byte, anchor string) (string, error) {
+	doc, err := html.Parse(bytes.NewReader(page))
+	if err != nil {
+		return "", fmt.Errorf("parse page: %w", err)
+	}
+	t := &tagger{keepLinks: true}
+	t.prepare(doc)
+	out, err := toMarkdown(doc)
+	if err != nil {
+		return "", err
+	}
+	md := string(out)
+	if anchor != "" {
+		if decoded, err := url.PathUnescape(anchor); err == nil {
+			anchor = decoded
+		}
+		md = fromAnchor(t, md, anchor)
+	}
+	// The markers are dropped, and with them the blank lines they leave,
+	// except inside code, where blank lines are part of it.
+	var b strings.Builder
+	prevBlank, inCode := true, false
+	unmark := strings.NewReplacer(codeStart, "", codeEnd, "")
+	for line := range strings.SplitSeq(md, "\n") {
+		line = unmark.Replace(markerRe.ReplaceAllString(line, ""))
+		if !inCode {
+			line = emptyLinkRe.ReplaceAllString(line, "") // the icons next to headings
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inCode = !inCode
+		}
+		blank := strings.TrimSpace(line) == ""
+		if blank && prevBlank && !inCode {
+			continue
+		}
+		prevBlank = blank
+		b.WriteString(line + "\n")
+	}
+	return b.String(), nil
+}
+
+// fromAnchor cuts md before the line that holds the marker of anchor, or
+// returns it whole.
+func fromAnchor(t *tagger, md, anchor string) string {
+	for i, names := range t.anchors {
+		for _, name := range names {
+			if name != anchor {
+				continue
+			}
+			if at := strings.Index(md, marker(anchorOpen, anchorClose, i)); at >= 0 {
+				return md[strings.LastIndex(md[:at], "\n")+1:]
+			}
+		}
+	}
+	return md
+}
+
+// toMarkdown converts the cleaned-up document.
+func toMarkdown(doc *html.Node) ([]byte, error) {
+	conv := htmltomarkdown.NewConverter(htmltomarkdown.WithPlugins(
+		base.NewBasePlugin(),
+		commonmark.NewCommonmarkPlugin(),
+		table.NewTablePlugin(),
+	))
+	md, err := conv.ConvertNode(doc)
+	if err != nil {
+		return nil, fmt.Errorf("convert page: %w", err)
+	}
+	return md, nil
 }
 
 // AnchorLine is the line an anchor ("#name", given without the "#") is on,
@@ -151,9 +222,10 @@ func (p *Page) AnchorLine(name string) int {
 // tagger marks anchors, links and headings in the HTML and finds the markers
 // again in the rendered text.
 type tagger struct {
-	anchors  [][]string // marker index -> anchor names
-	links    []Link
-	headings []Heading
+	anchors   [][]string // marker index -> anchor names
+	links     []Link
+	headings  []Heading
+	keepLinks bool // leave the hrefs as they are (Markdown output)
 }
 
 // finish splits the rendered output into lines, records where each marker
@@ -392,7 +464,9 @@ func (t *tagger) tagElement(c *html.Node, inPre bool) {
 	if c.DataAtom == atom.A {
 		if href := attr(c, "href"); href != "" {
 			t.links = append(t.links, Link{Text: strings.Join(strings.Fields(textOf(c)), " "), Href: href, Line: -1})
-			setAttr(c, "href", "#") // Glamour prints no URL for a bare "#"
+			if !t.keepLinks {
+				setAttr(c, "href", "#") // Glamour prints no URL for a bare "#"
+			}
 			c.AppendChild(textNode(marker(linkOpen, linkClose, len(t.links)-1)))
 		}
 	}
