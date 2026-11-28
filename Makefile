@@ -7,11 +7,13 @@ DIST_STAMP    := $(FRONTEND_DIR)/dist/index.html
 SYSO          := $(SRC_DIR)/wails_windows_amd64.syso
 WIN_ASSETS    := $(SRC_DIR)/build/windows
 BUILD_FLAGS   := -tags production -trimpath -ldflags "-s -w -H windowsgui"
+TDV_FLAGS     := -trimpath -ldflags "-s -w"
+EXE           := $(if $(filter Windows_NT,$(OS)),.exe,)
 FRONTEND_SRCS := $(shell find $(FRONTEND_DIR)/src $(FRONTEND_DIR)/index.html \
                    $(FRONTEND_DIR)/package.json $(FRONTEND_DIR)/vite.config.ts -type f 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help deps wails-cli bindings frontend check vet test fmt lint syso build ci clean
+.PHONY: help deps wails-cli bindings frontend check vet test fmt lint syso build tdv tdv-linux ci clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -54,6 +56,12 @@ syso: $(SYSO) ## Generate the Windows icon, manifest and version resource
 
 build: $(DIST_STAMP) $(SYSO) ## Release build (same flags as CI) -> src/build/bin/docview.exe
 	cd $(SRC_DIR) && go build $(BUILD_FLAGS) -o build/bin/docview.exe .
+
+tdv: ## Build the terminal interface for this OS -> src/build/bin/tdv
+	cd $(SRC_DIR) && CGO_ENABLED=0 go build $(TDV_FLAGS) -o build/bin/tdv$(EXE) ./cmd/tdv
+
+tdv-linux: ## Cross-compile the terminal interface for Linux amd64 -> src/build/bin/tdv-linux-amd64
+	cd $(SRC_DIR) && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build $(TDV_FLAGS) -o build/bin/tdv-linux-amd64 ./cmd/tdv
 
 ci: deps check vet test build ## Full pipeline as in the release workflow
 
