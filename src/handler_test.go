@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"docview/internal/core"
 	"docview/internal/docset"
 )
 
@@ -23,10 +24,7 @@ func TestServeIcon(t *testing.T) {
 	if err := os.WriteFile(icon, pngBytes.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{loaded: true, byID: map[string]*docset.Docset{
-		"with":    {ID: "with", Icon: icon},
-		"without": {ID: "without"},
-	}}
+	app := &App{lib: core.FromDocsets(&docset.Docset{ID: "with", Icon: icon}, &docset.Docset{ID: "without"})}
 	h := docHandler{app: app}
 
 	cases := map[string]int{"/_icon/with": 200, "/_icon/without": 404, "/_icon/unknown": 404}
@@ -67,7 +65,7 @@ func TestServeTerraform(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(zeal, "Terraform_Contrib.docset")); err != nil {
 		t.Skip("Terraform_Contrib.docset not installed")
 	}
-	app := &App{cacheDir: t.TempDir(), dirs: []string{zeal}}
+	app := &App{lib: core.New(core.Config{CacheDir: t.TempDir(), Dirs: []string{zeal}})}
 	t.Cleanup(func() { app.shutdown(nil) }) // runs before TempDir removal; Windows cannot delete open files
 	if err := app.Reload(); err != nil {
 		t.Fatal(err)
@@ -83,7 +81,7 @@ func TestServeTerraform(t *testing.T) {
 	// Background packing and a user click on the same docset must not race:
 	// Open waits for the running pack instead of starting a second one.
 	done := make(chan struct{})
-	go func() { app.prepareAll(); close(done) }()
+	go func() { app.lib.PrepareAll(); close(done) }()
 	target, err := app.Open(hit[0].DocsetID, hit[0].Path)
 	if err != nil {
 		t.Fatal(err)

@@ -2,7 +2,7 @@
 
 An offline documentation browser for Windows, compatible with [Dash](https://kapeli.com/dash) docsets. It aims to do what [Zeal](https://zealdocs.org) does, with a faster search and a modern interface.
 
-Built with Go and [Wails v3](https://wails.io) (WebView2), with a Svelte frontend. Windows only.
+Built with Go and [Wails v3](https://wails.io) (WebView2), with a Svelte frontend. Windows only; the [terminal interface](#terminal-interface-tdv), `tdv`, also runs on Linux.
 
 ## Screenshots
 
@@ -83,6 +83,25 @@ The proxy only applies to the catalog and docset downloads: the documentation it
 - `DOCVIEW_NATIVE_DARK=0` turns off Chromium's dark mode for documentation and uses a generic CSS inversion instead, in case a docset looks wrong.
 - `DOCVIEW_BROWSER_ARGS` appends extra Chromium switches for WebView2, separated by spaces. It is meant for experiments.
 
+## Terminal interface (tdv)
+
+`tdv` reads the same docsets from the terminal, on Windows and on Linux. It shares the library, the settings file (docsets folder and proxy) and the catalog with the desktop app, but not the bookmarks or the open tabs.
+
+```
+tdv                        browse and search
+tdv aws_lambda_function    open the best match directly when it is exact, else show the results
+tdv tf:resource:aws_s3_bucket
+tdv -p py:str.split        print the page to stdout (plain text when piped)
+tdv -l lambda              list the matches: name, type, docset
+tdv -l                     list the installed docsets and their prefixes
+```
+
+The left pane is the search box and the results; with an empty search it browses the docsets by type, like the left bar of the desktop app. The right pane shows the page, converted from HTML to styled text. `?` lists every key; the main ones are `enter` to open, `tab` to switch panes, `/` to find in the page, `o` for the outline of the page, `f` for its links, `[` and `]` for back and forward, and `F2` for installing, updating and removing docsets (including from a URL).
+
+Pages are rendered by converting the HTML to Markdown and drawing it with [Glamour](https://github.com/charmbracelet/glamour), so what the terminal cannot show is lost: images become their alternative text, wide tables and code scroll sideways instead of wrapping, and content a page builds with JavaScript is missing, since no scripts run. Navigation chrome (Sphinx sidebars, `¶` links) is dropped. Links to other sites open in the system browser; only `http` and `https` are followed.
+
+On Linux the files live in `~/.config/docview` (settings and docsets) and `~/.cache/docview` (packed docsets and the catalog), or under `$XDG_CONFIG_HOME` and `$XDG_CACHE_HOME`. Build it with `make tdv` (this OS) or `make tdv-linux`; it needs no CGO and no Node.
+
 ## Where docsets live
 
 By default Docview uses a single library, `%APPDATA%\docview\docsets`, which it installs into and the only folder it reads or modifies. You can choose another folder in General; the existing docsets can be moved along (renamed when the new folder is on the same drive, copied otherwise, and nothing is deleted until everything has arrived) or left behind. Docview does not look at Zeal's folder. To bring over docsets you already have, copy their `.docset` folders (for example from `%LOCALAPPDATA%\Zeal\Zeal\docsets`) into the library, or install them again from the catalog.
@@ -92,6 +111,8 @@ Tarix-packed docsets (most of the official ones) are converted once into a compr
 ## Install
 
 Download `docview-<version>-windows-amd64.exe` (or the `.zip`) from the [releases page](../../releases) and run it. It needs the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which ships with Windows 11. Check the download against `SHA256SUMS.txt`.
+
+The terminal interface comes as `tdv-<version>-windows-amd64.exe` and `tdv-<version>-linux-amd64.tar.gz` (or `linux-arm64`), a single binary with nothing else to install; put it somewhere on your `PATH`.
 
 ## Build from source
 
@@ -129,7 +150,7 @@ Some tests use a Terraform docset installed in Zeal and skip themselves when it 
 
 ## Releases
 
-Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It builds on `windows-latest` and publishes a GitHub release with the `.exe`, a `.zip` and `SHA256SUMS.txt` attached. Tags with a hyphen (`v0.1.0-rc1`) are marked as prereleases.
+Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It builds on `windows-latest` (tdv cross-compiled for Linux) and publishes a GitHub release with the `.exe`, a `.zip`, the tdv binaries and `SHA256SUMS.txt` attached. Tags with a hyphen (`v0.1.0-rc1`) are marked as prereleases.
 
 ```
 git tag v0.1.0
@@ -143,6 +164,9 @@ src/
   main.go, app.go, window.go                Wails app, bound methods, window/tray/shortcut
   install.go, library.go, links.go          install and update, the library folder, external links
   network.go, handler.go                    proxy wiring, docs HTTP handler and origin check
+  cmd/tdv/                                  terminal interface (Bubble Tea)
+  internal/core/                            the docset library shared by both interfaces: load, search, install, update
+  internal/termdoc/                         HTML pages rendered as terminal text
   internal/docset/                          docset loading, index formats, tarix packing
   internal/search/                          in-memory fuzzy index
   internal/catalog/                         catalog listing and docset installer
@@ -161,6 +185,7 @@ src/
 - Requests into the bridge to Go are refused unless they come from the interface's own origin, and the bridge does not exist on the documentation origin. A docview window showing another site is covered the same way.
 - All docsets share the documentation origin, so they are isolated from the app but not from each other: one docset's JavaScript could read another docset's pages and local storage.
 - This relies on how Wails 3.1 chooses which requests to serve: any host that *starts with* `wails.localhost`. The documentation host is also deliberately on the same site as the app, because WebView2 does not intercept the requests of a frame from another site. If a future Wails changes either behavior, documentation pages will load without styles or scripts; the Go tests cover the routing, but not Wails itself.
+- `tdv` runs none of a docset's scripts: pages are parsed as HTML and printed as text.
 - The catalog gives no checksums or signatures for docsets. Docview only checks that the archive downloads and unpacks completely.
 - The release `.exe` is not signed, so SmartScreen will warn on first run.
 

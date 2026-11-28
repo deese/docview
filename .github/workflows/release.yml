@@ -1,7 +1,8 @@
 name: Release
 
 # When a version tag is pushed (v1.2.3, v1.2.3-rc1), build the Windows binary and
-# publish a GitHub release with the .exe, a .zip and SHA-256 checksums attached.
+# the terminal interface (tdv) for Windows and Linux, and publish a GitHub
+# release with them and SHA-256 checksums attached.
 on:
   push:
     tags:
@@ -58,6 +59,25 @@ jobs:
         run: |
           wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out wails_windows_amd64.syso
           go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o build/bin/docview.exe .
+
+      # tdv is pure Go (no CGO), so the Linux builds are cross-compiled here.
+      # Git Bash's GNU tar stores them as executable, which NTFS cannot; the
+      # paths are relative because it would read "C:" as a remote host.
+      - name: Build and package tdv
+        shell: bash
+        working-directory: src
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p ../dist
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "../dist/tdv-$TAG-windows-amd64.exe" ./cmd/tdv
+          for arch in amd64 arm64; do
+            out="build/tdv-linux-$arch"
+            mkdir -p "$out"
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$out/tdv" ./cmd/tdv
+            tar --mode=0755 --owner=0 --group=0 -czf "../dist/tdv-$TAG-linux-$arch.tar.gz" -C "$out" tdv
+          done
 
       - name: Package
         env:

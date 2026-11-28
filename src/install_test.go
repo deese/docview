@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"docview/internal/catalog"
+	"docview/internal/core"
 )
 
 // fakeDocsetArchive builds a minimal but valid docset .tgz with one symbol.
@@ -88,7 +89,7 @@ func TestCatalogAndInstall(t *testing.T) {
 	tmp := t.TempDir()
 	cl := catalog.New(filepath.Join(tmp, "catalog.json"))
 	cl.IndexURL, cl.DownloadURL = srv.URL+"/index", srv.URL+"/d"
-	app := &App{cacheDir: filepath.Join(tmp, "cache"), dirs: []string{filepath.Join(tmp, "lib")}, catalog: cl}
+	app := &App{lib: core.New(core.Config{CacheDir: filepath.Join(tmp, "cache"), Dirs: []string{filepath.Join(tmp, "lib")}, Catalog: cl})}
 	t.Cleanup(func() { app.shutdown(nil) }) // Windows cannot delete open files
 
 	items, err := app.Catalog()
@@ -157,7 +158,7 @@ func TestUpdateAndUninstall(t *testing.T) {
 	lib, zeal := filepath.Join(tmp, "lib"), filepath.Join(tmp, "zeal")
 	cl := catalog.New(filepath.Join(tmp, "catalog.json"))
 	cl.IndexURL, cl.DownloadURL, cl.TTL = srv.URL+"/index", srv.URL+"/d", 0 // always refetch the index
-	app := &App{cacheDir: filepath.Join(tmp, "cache"), dirs: []string{lib, zeal}, catalog: cl}
+	app := &App{lib: core.New(core.Config{CacheDir: filepath.Join(tmp, "cache"), Dirs: []string{lib, zeal}, Catalog: cl})}
 	t.Cleanup(func() { app.shutdown(nil) })
 
 	if err := app.Install("Fake"); err != nil {
@@ -247,7 +248,7 @@ func TestUninstallRefusesReadOnlyLibrary(t *testing.T) {
 		}
 	}
 
-	app := &App{cacheDir: filepath.Join(tmp, "cache"), dirs: []string{lib, zeal}}
+	app := &App{lib: core.New(core.Config{CacheDir: filepath.Join(tmp, "cache"), Dirs: []string{lib, zeal}})}
 	t.Cleanup(func() { app.shutdown(nil) })
 	info := app.Docsets()
 	if len(info) != 1 || info[0].Removable {

@@ -14,15 +14,10 @@ import (
 // settings describe. It fails, changing nothing, if the saved proxy password
 // cannot be decrypted.
 func (a *App) applyNetwork(p settings.Proxy) error {
-	if a.catalog == nil {
+	if a.lib == nil {
 		return nil
 	}
-	password, err := netproxy.Unprotect(p.PasswordEnc)
-	if err != nil {
-		return fmt.Errorf("the saved proxy password cannot be read (it was saved by another Windows user or is damaged); enter it again: %w", err)
-	}
-	a.catalog.SetTransport(netproxy.Transport(netproxy.Build(p, password)))
-	return nil
+	return a.lib.ApplyProxy(p)
 }
 
 // SetProxyPassword stores the proxy password, encrypted with Windows DPAPI so
@@ -51,14 +46,14 @@ type ConnectionTest struct {
 // network settings, so a wrong proxy shows up here instead of in the middle of
 // a download.
 func (a *App) TestConnection() (ConnectionTest, error) {
-	ctx, cancel := context.WithTimeout(a.context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(a.lib.Context(), 15*time.Second)
 	defer cancel()
-	took, err := a.catalog.Probe(ctx)
+	took, err := a.lib.Client().Probe(ctx)
 	if err != nil {
 		return ConnectionTest{}, err
 	}
 	host := ""
-	if u, parseErr := url.Parse(a.catalog.IndexURL); parseErr == nil {
+	if u, parseErr := url.Parse(a.lib.Client().IndexURL); parseErr == nil {
 		host = u.Host
 	}
 	return ConnectionTest{Host: host, Millis: int(took.Milliseconds())}, nil
