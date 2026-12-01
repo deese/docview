@@ -6,10 +6,12 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -318,3 +320,26 @@ func TestProbeAndSetTransport(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestRenameRetryRecoversFromTransientDenial(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("retries only apply on Windows")
+	}
+	oldFn, oldDelay := renameFn, renameDelay
+	t.Cleanup(func() { renameFn, renameDelay = oldFn, oldDelay })
+	renameDelay = time.Millisecond
+	calls := 0
+	renameFn = func(string, string) error {
+		calls++
+		if calls < 3 {
+			return &os.LinkError{Op: "rename", Err: fs.ErrPermission}
+		}
+		return nil
+	}
+	if err := renameRetry("a", "b"); err != nil {
+		t.Fatalf("renameRetry: %v", err)
+	}
+	if calls != 3 {
+		t.Fatalf("calls = %d, want 3", calls)
+	}
+}

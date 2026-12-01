@@ -276,7 +276,7 @@ func Commit(libDir string, s *Staged) (string, error) {
 		s.Discard()
 		return "", fmt.Errorf("%s is already installed", s.Name)
 	}
-	if err := os.Rename(s.Dir, final); err != nil {
+	if err := renameRetry(s.Dir, final); err != nil {
 		s.Discard()
 		return "", err
 	}

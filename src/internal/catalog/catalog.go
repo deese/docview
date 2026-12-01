@@ -13,14 +13,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -199,6 +202,30 @@ func writeAtomic(file string, data []byte) error {
 	return os.Rename(tmp, file)
 }
 
+// Folder renames are retried because on Windows an antivirus or indexer that
+// is scanning the freshly unpacked files makes them fail with "Access is
+// denied" or a sharing violation until the scan lets go.
+var (
+	renameFn     = os.Rename
+	renameTries  = 20
+	renameDelay  = 500 * time.Millisecond
+	errSharingNo = syscall.Errno(32) // ERROR_SHARING_VIOLATION
+)
+
+func renameRetry(from, to string) error {
+	var err error
+	for i := 0; i < renameTries; i++ {
+		if err = renameFn(from, to); err == nil {
+			return nil
+		}
+		if runtime.GOOS != "windows" || !(errors.Is(err, fs.ErrPermission) || errors.Is(err, errSharingNo)) {
+			return err
+		}
+		time.Sleep(renameDelay)
+	}
+	return err
+}
+
 // Install downloads the latest version of e into libDir/<name>.docset.
 // progress receives bytes downloaded and the total (-1 when unknown). The
 // docset appears atomically: it is unpacked to a ".partial" folder and renamed
@@ -215,7 +242,7 @@ func (c *Client) Install(ctx context.Context, e Entry, libDir string, progress f
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(partial, final); err != nil {
+	if err := renameRetry(partial, final); err != nil {
 		_ = os.RemoveAll(partial)
 		return err
 	}
@@ -256,12 +283,12 @@ func swap(final, partial string, beforeSwap func() error) error {
 		_ = os.RemoveAll(partial)
 		return err
 	}
-	if err := os.Rename(final, old); err != nil {
+	if err := renameRetry(final, old); err != nil {
 		_ = os.RemoveAll(partial)
 		return err
 	}
-	if err := os.Rename(partial, final); err != nil {
-		_ = os.Rename(old, final) // put the previous version back
+	if err := renameRetry(partial, final); err != nil {
+		_ = renameRetry(old, final) // put the previous version back
 		_ = os.RemoveAll(partial)
 		return err
 	}
