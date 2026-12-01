@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -106,7 +107,7 @@ func (l *Library) Install(name string) error {
 	}
 
 	lib := l.Dir() // the user library, the only folder docview writes to
-	if err := l.catalog.Install(l.Context(), entry, lib, l.installProgress(name)); err != nil {
+	if err := l.catalog.Install(l.installContext(name), entry, lib, l.installProgress(name)); err != nil {
 		return err
 	}
 
@@ -140,6 +141,15 @@ func (l *Library) installProgress(name string) func(done, total int64) {
 	}
 }
 
+// installContext is the context of a download. While a web gateway scans the
+// file it emits "install:progress" events with "scan" set to the seconds waited
+// (0 when the scan is over), so the interface can say why nothing moves.
+func (l *Library) installContext(name string) context.Context {
+	return catalog.WithScanStatus(l.Context(), func(seconds int) {
+		l.emit("install:progress", map[string]any{"name": name, "done": int64(0), "total": int64(0), "scan": seconds})
+	})
+}
+
 // Update replaces an installed docset with the latest catalog version. The old
 // copy keeps working until the new one is fully downloaded.
 func (l *Library) Update(name string) error {
@@ -165,7 +175,7 @@ func (l *Library) Update(name string) error {
 	}
 
 	return l.replaceDocset(d, func(beforeSwap func() error) error {
-		return l.catalog.Update(l.Context(), entry, l.Dir(), l.installProgress(name), beforeSwap)
+		return l.catalog.Update(l.installContext(name), entry, l.Dir(), l.installProgress(name), beforeSwap)
 	})
 }
 
@@ -291,7 +301,7 @@ func (l *Library) InstallFromURL(rawURL string) (string, error) {
 	defer l.installing.Delete(rawURL)
 
 	lib := l.Dir() // the user library, the only folder docview writes to
-	staged, err := l.catalog.Fetch(l.Context(), rawURL, lib, l.installProgress(rawURL))
+	staged, err := l.catalog.Fetch(l.installContext(rawURL), rawURL, lib, l.installProgress(rawURL))
 	if err != nil {
 		return "", err
 	}
@@ -349,7 +359,7 @@ func (l *Library) UpdateFromSource(id string) error {
 
 	lib := l.Dir()
 	return l.replaceDocset(d, func(beforeSwap func() error) error {
-		staged, err := l.catalog.Fetch(l.Context(), src.URL, lib, l.installProgress(src.URL))
+		staged, err := l.catalog.Fetch(l.installContext(src.URL), src.URL, lib, l.installProgress(src.URL))
 		if err != nil {
 			return err
 		}

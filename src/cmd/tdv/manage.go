@@ -38,6 +38,7 @@ func (r mgrRow) key() string {
 
 type transfer struct {
 	done, total int64
+	scan        int // seconds a web gateway has been scanning the download; 0 when it is not
 }
 
 // manager is the docsets screen: install, update and remove.
@@ -234,6 +235,10 @@ func (mg *manager) handleEvent(name string, data map[string]any) {
 	t := mg.running[key]
 	if t == nil {
 		return
+	}
+	t.scan, _ = data["scan"].(int)
+	if t.scan > 0 {
+		return // a scan report carries no byte counts
 	}
 	t.done, _ = data["done"].(int64)
 	t.total, _ = data["total"].(int64)
@@ -486,7 +491,9 @@ func (mg *manager) rowView(m *model, r mgrRow, w int, selected bool) string {
 	case t != nil || mg.running["remove:"+r.id] != nil:
 		mark = m.spinner.View()
 		state = "working…"
-		if t != nil && t.total > 0 {
+		if t != nil && t.scan > 0 {
+			state = fmt.Sprintf("web gateway scanning the download… %ds", t.scan)
+		} else if t != nil && t.total > 0 {
 			state = fmt.Sprintf("%3d%%  %s / %s", t.done*100/t.total, humanSize(t.done), humanSize(t.total))
 		}
 	case r.isIn && (r.updatable || r.feedNew != ""):

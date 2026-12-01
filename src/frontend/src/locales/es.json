@@ -157,6 +157,7 @@
   "docsets.update": "Actualizar",
   "docsets.installedState": "Instalado",
   "docsets.installing": "Instalando…",
+  "docsets.scanning": "Una pasarela de red está analizando la descarga… {seconds} s",
   "docsets.install": "Instalar",
   "docsets.fromUrl": "Desde URL",
   "docsets.noMatch": "Ningún docset coincide con «{filter}»",

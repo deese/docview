@@ -5,7 +5,8 @@ import { Install, InstallFromURL, Update, UpdateFromSource } from '../bindings/d
 import { onEvent } from './events'
 import type { CatalogItem, DocsetInfo } from '../bindings/docview/models'
 
-export type Transfer = { title: string; kind: 'install' | 'update'; done: number; total: number }
+// scan is the seconds a web gateway has been scanning the download, 0 when it is not.
+export type Transfer = { title: string; kind: 'install' | 'update'; done: number; total: number; scan: number }
 
 // Keyed by catalog name, or by URL for docsets that come from one. Mutate these objects, never reassign them.
 export const transfers = $state<Record<string, Transfer>>({})
@@ -15,9 +16,11 @@ export const finished = $state({ count: 0 })
 
 // Subscribes to the backend progress events; returns the unsubscribe function.
 export function listenTransfers(): () => void {
-  return onEvent('install:progress', (p: { name: string; done: number; total: number }) => {
+  return onEvent('install:progress', (p: { name: string; done: number; total: number; scan?: number }) => {
     const t = transfers[p.name]
     if (!t) return
+    t.scan = p.scan ?? 0
+    if (t.scan > 0) return // a scan report carries no byte counts
     t.done = p.done
     if (p.total > 0) t.total = p.total
   })
@@ -33,7 +36,7 @@ async function run(
 ) {
   if (transfers[key]) return
   delete transferErrors[key]
-  transfers[key] = { title, kind, done: 0, total: size }
+  transfers[key] = { title, kind, done: 0, total: size, scan: 0 }
   try {
     await call()
     try {

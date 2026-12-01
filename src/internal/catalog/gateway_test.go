@@ -62,9 +62,16 @@ func TestInstallWaitsForWebGatewayScan(t *testing.T) {
 	c.HTTP = srv.Client() // trusts the test certificate
 	lib := t.TempDir()
 
+	var reports []int
+	ctx := WithScanStatus(context.Background(), func(seconds int) { reports = append(reports, seconds) })
+
 	e := Entry{Name: "Fake", Title: "Fake Docs", Versions: []string{"1.0"}}
-	if err := c.Install(context.Background(), e, lib, nil); err != nil {
+	if err := c.Install(ctx, e, lib, nil); err != nil {
 		t.Fatalf("Install: %v", err)
+	}
+	// One report per poll that found the file still being scanned, then a 0.
+	if len(reports) != 3 || reports[0] < 1 || reports[len(reports)-1] != 0 {
+		t.Fatalf("scan reports = %v, want two positive values then 0", reports)
 	}
 	if polls.Load() < 3 {
 		t.Fatalf("polls = %d, want at least 3", polls.Load())

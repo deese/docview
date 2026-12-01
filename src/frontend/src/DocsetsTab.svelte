@@ -143,6 +143,13 @@
   })
 </script>
 
+<!-- Says why a download is not moving while a network gateway scans the file. -->
+{#snippet scanNote(key: string)}
+  {#if transfers[key]?.scan}
+    <span class="meta" role="status">{tr('docsets.scanning', { seconds: transfers[key].scan })}</span>
+  {/if}
+{/snippet}
+
 <div class="docsets-tab">
     <div class="views" role="tablist">
       <button role="tab" aria-selected={view === 'catalog'} class:on={view === 'catalog'} onclick={() => (view = 'catalog')}>{tr('docsets.catalog')}</button>
@@ -166,6 +173,8 @@
               <span class="meta">{d.version || tr('docsets.unknownVersion')} · {trn('symbols.count', d.entries)}{d.removable ? '' : ` · ${tr('docsets.managedByZeal')}`}{d.source ? ` · ${hostOf(d.source)}` : ''}</span>
               {#if newerElsewhere}<span class="meta">{tr('docsets.newerElsewhere', { version: entry?.version ?? '' })}</span>{/if}
               {#if errors[d.id]}<span class="rowerr">{errors[d.id]}</span>{/if}
+              {#if upd}{@render scanNote(upd.name)}{/if}
+              {#if d.source}{@render scanNote(d.source)}{/if}
               {#if upd && transferErrors[upd.name]}<span class="rowerr">{transferErrors[upd.name]}</span>{/if}
               {#if d.source && transferErrors[d.source]}<span class="rowerr">{transferErrors[d.source]}</span>{/if}
             </div>
@@ -212,6 +221,7 @@
             <div class="fill" class:indeterminate={pct === null} style={pct === null ? '' : `width:${pct}%`}></div>
           </div>
         {/if}
+        {@render scanNote(urlKey)}
         {#if transferErrors[urlKey]}<p class="rowerr" role="alert">{transferErrors[urlKey]}</p>{/if}
       </div>
     {:else}
@@ -244,6 +254,7 @@
                   <div class="fill" class:indeterminate={pct === null} style={pct === null ? '' : `width:${pct}%`}></div>
                 </div>
               {/if}
+              {@render scanNote(item.name)}
               {#if transferErrors[item.name]}<span class="rowerr">{transferErrors[item.name]}</span>{/if}
             </div>
             {#if item.updatable}

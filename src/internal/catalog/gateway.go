@@ -26,6 +26,22 @@ var (
 // maxGatewayPoll bounds a poll answer. It is a short "a;b;c;d;e" line.
 const maxGatewayPoll = 512
 
+type scanStatusKey struct{}
+
+// WithScanStatus returns a context whose downloads call fn while a web gateway
+// scans the file: with the seconds waited on every poll, and with 0 once the
+// file is released. The wait can last minutes, so this is how a caller tells the
+// user why nothing is moving.
+func WithScanStatus(ctx context.Context, fn func(seconds int)) context.Context {
+	return context.WithValue(ctx, scanStatusKey{}, fn)
+}
+
+func reportScan(ctx context.Context, seconds int) {
+	if fn, ok := ctx.Value(scanStatusKey{}).(func(int)); ok {
+		fn(seconds)
+	}
+}
+
 // gatewayID returns the raw "id" of resp when it is a gateway progress page.
 func gatewayID(resp *http.Response) (string, bool) {
 	if resp.Request == nil || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
@@ -53,18 +69,20 @@ func resolveGateway(ctx context.Context, client *http.Client, resp *http.Respons
 	}
 	_ = resp.Body.Close()
 	base := *resp.Request.URL
-	deadline := time.Now().Add(gatewayMaxWait)
+	started := time.Now()
 	for {
 		ready, err := gatewayReady(ctx, client, base, id)
 		if err != nil {
 			return nil, err
 		}
 		if ready {
+			reportScan(ctx, 0)
 			break
 		}
-		if time.Now().After(deadline) {
+		if time.Since(started) > gatewayMaxWait {
 			return nil, errors.New("the web gateway is still scanning the download: gave up waiting")
 		}
+		reportScan(ctx, max(1, int(time.Since(started).Seconds())))
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

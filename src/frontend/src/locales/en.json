@@ -157,6 +157,7 @@
   "docsets.update": "Update",
   "docsets.installedState": "Installed",
   "docsets.installing": "Installing…",
+  "docsets.scanning": "A network gateway is scanning the download… {seconds} s",
   "docsets.install": "Install",
   "docsets.fromUrl": "From URL",
   "docsets.noMatch": "No docset matches “{filter}”",
