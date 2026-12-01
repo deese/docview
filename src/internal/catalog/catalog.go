@@ -319,13 +319,23 @@ func (c *Client) download(ctx context.Context, e Entry, dest string, progress fu
 	if err != nil {
 		return err
 	}
-	resp, err := c.httpClient().Do(req)
+	client := c.httpClient()
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
+	}
+	if resp.StatusCode == http.StatusOK {
+		resp, err = resolveGateway(ctx, client, resp)
+		if err != nil {
+			return fmt.Errorf("download %s: %w", e.Name, err)
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download %s: %s", e.Name, resp.Status)
+	}
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		return errWebPage(e.Name)
 	}
 
 	body := &countingReader{r: resp.Body, total: resp.ContentLength, progress: progress}

@@ -101,7 +101,7 @@ func (c *Client) getSource(ctx context.Context, raw string) (*http.Response, err
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("%s answered %s", u.Host, resp.Status)
 	}
-	return resp, nil
+	return resolveGateway(ctx, &client, resp)
 }
 
 // Fetch downloads the docset behind raw into a staging folder in libDir. raw is
