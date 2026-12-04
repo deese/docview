@@ -98,7 +98,11 @@ func printMatch(lib *core.Library, o printOptions) error {
 		return err
 	}
 	if o.markdown || o.outline || o.section != "" || o.maxChars > 0 {
+		// A page starts at its anchor, except to look for headings: those are on the whole page.
 		_, anchor, _ := strings.Cut(path, "#")
+		if o.outline || o.section != "" {
+			anchor = ""
+		}
 		md, err := termdoc.Markdown(data, anchor)
 		if err != nil {
 			return err

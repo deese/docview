@@ -22,8 +22,9 @@ const (
 var errNoSection = errors.New("no such section")
 
 var (
-	headingRe = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*$`)
-	mdLinkRe  = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	headingRe  = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*$`)
+	mdLinkRe   = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	mdEscapeRe = regexp.MustCompile("\\\\([\\\\`*_{}\\[\\]()#+.!|<>~$-])")
 )
 
 // mdHeading is a heading of a Markdown document and the line it is on.
@@ -98,7 +99,9 @@ func markdownHeadings(lines []string) []mdHeading {
 		if m == nil {
 			continue
 		}
-		text := strings.TrimSpace(strings.ReplaceAll(mdLinkRe.ReplaceAllString(m[2], "$1"), "¶", ""))
+		text := mdLinkRe.ReplaceAllString(m[2], "$1")
+		text = mdEscapeRe.ReplaceAllString(text, "$1") // aws\_s3\_bucket -> aws_s3_bucket
+		text = strings.TrimSpace(strings.NewReplacer("`", "", "¶", "").Replace(text))
 		if text == "" {
 			continue
 		}
@@ -158,5 +161,5 @@ func truncate(s string, limit int) string {
 		cut = cut[:i+1]
 	}
 	shown := len([]rune(cut))
-	return cut + fmt.Sprintf("\n[truncated: %d of %d characters shown; use -outline and -section to read the rest]\n", shown, len(runes))
+	return cut + fmt.Sprintf("\n[truncated: %d of %d characters shown; raise -max to read more, or narrow down with -outline and -section]\n", shown, len(runes))
 }

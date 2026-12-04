@@ -33,6 +33,16 @@ func TestOutlineSkipsCodeAndStripsLinks(t *testing.T) {
 	}
 }
 
+func TestHeadingsDropMarkdownEscapesAndBackticks(t *testing.T) {
+	md := "# Resource: aws\\_s3\\_bucket\n\n### `cors_rule` Block\n\ntext\n"
+	if got, want := outlineOf(md), "# Resource: aws_s3_bucket\n### cors_rule Block\n"; got != want {
+		t.Fatalf("outline = %q, want %q", got, want)
+	}
+	if got, err := sectionOf(md, "cors_rule block"); err != nil || !strings.HasPrefix(got, "### `cors_rule` Block") {
+		t.Fatalf("section = %q, %v", got, err)
+	}
+}
+
 func TestSectionRunsToNextHeadingOfSameOrHigherLevel(t *testing.T) {
 	got, err := sectionOf(samplePage, "parameters")
 	if err != nil {
