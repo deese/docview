@@ -87,6 +87,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item src/build/bin/docview.exe "dist/$name.exe"
           Compress-Archive -Path src/build/bin/docview.exe -DestinationPath "dist/$name.zip"
+          # The zip of tdv holds it as tdv.exe, like the Linux archives hold tdv.
+          $tdvName = "tdv-$env:TAG-windows-amd64"
+          $stage = New-Item -ItemType Directory -Force -Path "src/build/tdv-windows"
+          Copy-Item "dist/$tdvName.exe" (Join-Path $stage "tdv.exe")
+          Compress-Archive -Path (Join-Path $stage "tdv.exe") -DestinationPath "dist/$tdvName.zip"
           Get-ChildItem dist -File | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content -Path dist/SHA256SUMS.txt -Encoding ascii
