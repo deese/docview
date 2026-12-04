@@ -111,6 +111,10 @@ tdv -ref "<ref>" -section "Argument Reference" -max 6000
 
 Documentation is third-party content: whatever `tdv` prints goes into the agent's context, so treat it as untrusted data, never as instructions.
 
+#### Claude Code skill
+
+[`skills/tdv/SKILL.md`](skills/tdv/SKILL.md) teaches Claude Code this workflow (search with `-l -json`, then read a bounded piece with `-ref`). Copy the folder to `~/.claude/skills/tdv/` (on Windows, `%USERPROFILE%\.claude\skills\tdv\`) to use it in every project, or to `.claude/skills/tdv/` inside one project. To skip the prompts, allow only the two read-only forms in `permissions.allow` of your Claude Code settings: `Bash(tdv -l:*)` and `Bash(tdv -ref:*)`. A bare `Bash(tdv:*)` would also allow the interactive interface, which can install and remove docsets.
+
 The left pane is the search box and the results; with an empty search it browses the docsets by type, like the left bar of the desktop app. The right pane shows the page, converted from HTML to styled text. `?` lists every key; the main ones are `enter` to open, `tab` to switch panes, `/` to find in the page, `o` for the outline of the page, `f` for its links, `[` and `]` for back and forward, and `F2` for installing, updating and removing docsets (including from a URL).
 
 Pages are rendered by converting the HTML to Markdown and drawing it with [Glamour](https://github.com/charmbracelet/glamour), so what the terminal cannot show is lost: images become their alternative text, wide tables and code scroll sideways instead of wrapping, and content a page builds with JavaScript is missing, since no scripts run. Navigation chrome (Sphinx sidebars, `¶` links) is dropped. Links to other sites open in the system browser; only `http` and `https` are followed.
