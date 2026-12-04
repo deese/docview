@@ -10,6 +10,8 @@
   "nav.forwardTitle": "Adelante (Alt+→)",
   "bookmark.add": "Añadir marcador",
   "bookmark.remove": "Quitar marcador",
+  "menu.copyName": "Copiar nombre del símbolo",
+  "menu.openInNewTab": "Abrir en una pestaña nueva",
   "tab.close": "Cerrar pestaña",
   "tab.new": "Nueva pestaña",
   "tab.newTitle": "Nueva pestaña (Ctrl+T)",
@@ -97,6 +99,8 @@
 
   "general.restoreSession.title": "Reabrir las pestañas al iniciar",
   "general.restoreSession.hint": "Vuelve a abrir las páginas que tenías abiertas la última vez.",
+  "general.alwaysNewTab.title": "Abrir siempre en una pestaña nueva",
+  "general.alwaysNewTab.hint": "Al hacer clic en un símbolo se abre en una pestaña nueva en vez de reemplazar la página actual.",
   "general.startMinimized.title": "Iniciar minimizada",
   "general.startMinimized.hint": "Arranca sin mostrar la ventana. Con el icono de la bandeja activado se queda oculta en él.",
   "general.tray.title": "Mostrar un icono en la bandeja del sistema",

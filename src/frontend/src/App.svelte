@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { CloseWindow, Docsets, Entries, NativeDark, Open, OpenExternal, Search, StartupQuery, Types } from '../bindings/docview/app'
-  import { Window } from '@wailsio/runtime'
+  import { Clipboard, Window } from '@wailsio/runtime'
   import type { DocsetInfo, TypeInfo } from '../bindings/docview/models'
   import type { Result } from '../bindings/docview/internal/search/models'
   import { onEvent } from './events'
@@ -40,6 +40,8 @@
   let pendingLink = $state<string | null>(null)
   let settingsTab = $state<SettingsTab | null>(null) // which tab of the settings dialog is open, if any
   let bookmarks = $state<Bookmark[]>(loadJSON('docview.bookmarks', []))
+  // The context menu of a symbol (navigator or search), with the window position it was asked at.
+  let menu = $state<{ x: number; y: number; result: Result } | null>(null)
   // Docsets whose pages are shown with their own colors even in dark mode.
   let originalColors = $state<Record<string, boolean>>(loadJSON('docview.original-colors', {}))
   let darkMode = $state(false)
@@ -318,12 +320,17 @@
   const visibleBookmarks = $derived(bookmarks.filter((b) => docsets.some((d) => d.id === b.docset)))
   const bookmarked = $derived(!!activeTab && bookmarks.some((b) => b.docset === activeTab.docset && b.path === activeTab.path))
 
+  const isBookmarked = (docset: string, path: string) => bookmarks.some((b) => b.docset === docset && b.path === path)
+
+  function toggleBookmarkOf(docset: string, path: string, title: string) {
+    bookmarks = isBookmarked(docset, path)
+      ? bookmarks.filter((b) => !(b.docset === docset && b.path === path))
+      : [...bookmarks, { docset, path, title }]
+  }
+
   function toggleBookmark() {
     const t = activeTab
-    if (!t) return
-    bookmarks = bookmarked
-      ? bookmarks.filter((b) => !(b.docset === t.docset && b.path === t.path))
-      : [...bookmarks, { docset: t.docset, path: t.path, title: tabLabel(t) }]
+    if (t) toggleBookmarkOf(t.docset, t.path, tabLabel(t))
   }
 
   $effect(() => saveJSON('docview.bookmarks', $state.snapshot(bookmarks)))
@@ -461,6 +468,44 @@
 
   async function openResult(r: Result, inNewTab: boolean) {
     await openPath(r.docsetId, r.path, r.name, inNewTab)
+  }
+
+  // Ctrl (Cmd on macOS) opens in a new tab, and so does the "always open in a new tab" setting.
+  const wantsNewTab = (ev: MouseEvent | KeyboardEvent) =>
+    ev.ctrlKey || ev.metaKey || !!prefs.current?.general.alwaysNewTab
+
+  // --- context menu of a symbol ---------------------------------------------
+
+  async function openMenu(ev: MouseEvent, result: Result) {
+    ev.preventDefault()
+    menu = { x: ev.clientX, y: ev.clientY, result }
+    await tick()
+    document.querySelector<HTMLElement>('.ctxmenu button')?.focus()
+  }
+
+  const closeMenu = () => (menu = null)
+
+  // A pointer press anywhere outside the menu dismisses it; the contextmenu event
+  // that follows a right press then reopens it at the new spot, if there is one.
+  function handlePointerDown(ev: PointerEvent) {
+    if (menu && !(ev.target as Element).closest('.ctxmenu')) closeMenu()
+  }
+
+  async function copyText(text: string) {
+    try {
+      await Clipboard.SetText(text)
+    } catch {
+      await navigator.clipboard?.writeText(text).catch(() => {}) // best effort; nothing to report to the user
+    }
+  }
+
+  function handleMenuAction(action: 'copy' | 'tab' | 'bookmark') {
+    const r = menu?.result
+    closeMenu()
+    if (!r) return
+    if (action === 'copy') copyText(r.name)
+    else if (action === 'tab') openResult(r, true)
+    else toggleBookmarkOf(r.docsetId, r.path, r.name)
   }
 
   async function openPath(docsetId: string, path: string, title: string, inNewTab: boolean) {
@@ -613,7 +658,10 @@
   }
 
   function handleKeydown(ev: KeyboardEvent) {
-    if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't', 'f', ','].includes(ev.key.toLowerCase())) {
+    if (ev.key === 'Escape' && menu) {
+      ev.preventDefault()
+      closeMenu()
+    } else if ((ev.ctrlKey || ev.metaKey) && ['k', 'w', 't', 'f', ','].includes(ev.key.toLowerCase())) {
       ev.preventDefault()
       handleShortcut(ev.key.toLowerCase())
     } else if ((ev.ctrlKey || ev.metaKey) && ZOOM_KEYS[ev.key]) {
@@ -633,7 +681,7 @@
       document.querySelector('.res.sel')?.scrollIntoView({ block: 'nearest' })
     } else if (ev.key === 'Enter' && results[selected]) {
       ev.preventDefault()
-      openResult(results[selected], ev.ctrlKey || ev.metaKey)
+      openResult(results[selected], wantsNewTab(ev))
     } else if (ev.key === 'Escape') {
       query = ''
     }
@@ -704,10 +752,20 @@
   )
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} onpointerdown={handlePointerDown} onblur={closeMenu} onresize={closeMenu} />
 
 {#if pendingLink}
   <LinkPrompt url={pendingLink} onclose={() => (pendingLink = null)} />
+{/if}
+
+{#if menu}
+  <div class="ctxmenu" role="menu" style:left="min({menu.x}px, calc(100vw - 236px))" style:top="min({menu.y}px, calc(100vh - 120px))">
+    <button role="menuitem" onclick={() => handleMenuAction('copy')}>{tr('menu.copyName')}</button>
+    <button role="menuitem" onclick={() => handleMenuAction('tab')}>{tr('menu.openInNewTab')}</button>
+    <button role="menuitem" onclick={() => handleMenuAction('bookmark')}>
+      {tr(isBookmarked(menu.result.docsetId, menu.result.path) ? 'bookmark.remove' : 'bookmark.add')}
+    </button>
+  </div>
 {/if}
 
 {#if settingsTab}
@@ -788,7 +846,7 @@
         <ul class="results">
           <li class="head">{tr('bookmarks.title')}</li>
           {#each visibleBookmarks as b (b.docset + '\u0000' + b.path)}
-            <li class="res bm" role="option" aria-selected={false} onclick={() => openPath(b.docset, b.path, b.title, false)} onkeydown={() => {}}>
+            <li class="res bm" role="option" aria-selected={false} onclick={(ev) => openPath(b.docset, b.path, b.title, wantsNewTab(ev))} onkeydown={() => {}}>
               <span class="star on">★</span>
               <span class="name">{b.title}</span>
               <span class="src">{titleOf(b.docset).replace(/\s*\(.*\)$/, '')}</span>
@@ -809,7 +867,7 @@
             {#if openTypes[t.type]}
               {#each entriesCache[entryKey(scope ?? '', t.type)] ?? [] as r (r.path + r.name)}
                 <div class="res entry" class:cur={isCurrent(r)} role="option" aria-selected={isCurrent(r)} tabindex="-1"
-                     onclick={() => openResult(r, false)} onkeydown={() => {}}>
+                     onclick={(ev) => openResult(r, wantsNewTab(ev))} oncontextmenu={(ev) => openMenu(ev, r)} onkeydown={() => {}}>
                   <span></span>
                   <span class="name">{r.name}</span>
                 </div>
@@ -825,7 +883,7 @@
       <ul class="results">
         {#each results as r, i (r.docsetId + r.path + r.name)}
           <li class="res" class:sel={i === selected} class:cur={isCurrent(r)} role="option" aria-selected={i === selected}
-              onclick={() => openResult(r, false)} onkeydown={() => {}} onmouseenter={() => (selected = i)}>
+              onclick={(ev) => openResult(r, wantsNewTab(ev))} oncontextmenu={(ev) => openMenu(ev, r)} onkeydown={() => {}} onmouseenter={() => (selected = i)}>
             <span class="badge" style={badgeStyle(r.type)}>{badgeLetter(r.type)}</span>
             <span class="name">{#each highlight(r.name, query) as p}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
             <span class="src">{r.docset.replace(/\s*\(.*\)$/, '')}</span>
@@ -955,6 +1013,9 @@
   .histctl button:hover:not(:disabled) { background: var(--line); color: var(--fg); }
   .histctl button:disabled { opacity: .35; }
   .star.on, .histctl .star.on { color: #e0a82e; }
+  .ctxmenu { position: fixed; z-index: 20; width: 224px; padding: 4px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .5); }
+  .ctxmenu button { text-align: left; background: none; border: 0; color: var(--fg); padding: 6px 10px; border-radius: 5px; font-size: 12.5px; }
+  .ctxmenu button:hover, .ctxmenu button:focus-visible { background: var(--accent-soft); outline: 0; }
   .findbar { position: absolute; top: 10px; right: 18px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .5); }
   .findbar input { width: 190px; height: 28px; border: 0; outline: 0; background: transparent; user-select: text; }
   .findbar .n { font-size: 11.5px; color: var(--muted); min-width: 5.5em; text-align: right; }

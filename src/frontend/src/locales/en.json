@@ -10,6 +10,8 @@
   "nav.forwardTitle": "Forward (Alt+→)",
   "bookmark.add": "Add bookmark",
   "bookmark.remove": "Remove bookmark",
+  "menu.copyName": "Copy symbol name",
+  "menu.openInNewTab": "Open in new tab",
   "tab.close": "Close tab",
   "tab.new": "New tab",
   "tab.newTitle": "New tab (Ctrl+T)",
@@ -97,6 +99,8 @@
 
   "general.restoreSession.title": "Reopen tabs on startup",
   "general.restoreSession.hint": "Opens the pages you had open last time.",
+  "general.alwaysNewTab.title": "Always open in a new tab",
+  "general.alwaysNewTab.hint": "Clicking a symbol opens it in a new tab instead of replacing the current page.",
   "general.startMinimized.title": "Start minimized",
   "general.startMinimized.hint": "Starts without showing the window. With the tray icon on, it stays hidden there.",
   "general.tray.title": "Show an icon in the system tray",

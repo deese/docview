@@ -7,10 +7,11 @@
 
   let { onlibrarychanged }: { onlibrarychanged: () => void } = $props()
 
-  type Flag = 'restoreSession' | 'startMinimized' | 'tray' | 'closeToTray'
+  type Flag = 'restoreSession' | 'alwaysNewTab' | 'startMinimized' | 'tray' | 'closeToTray'
 
   const FLAGS: { id: Flag; title: Key; hint: Key }[] = [
     { id: 'restoreSession', title: 'general.restoreSession.title', hint: 'general.restoreSession.hint' },
+    { id: 'alwaysNewTab', title: 'general.alwaysNewTab.title', hint: 'general.alwaysNewTab.hint' },
     { id: 'startMinimized', title: 'general.startMinimized.title', hint: 'general.startMinimized.hint' },
     { id: 'tray', title: 'general.tray.title', hint: 'general.tray.hint' },
     { id: 'closeToTray', title: 'general.closeToTray.title', hint: 'general.closeToTray.hint' },

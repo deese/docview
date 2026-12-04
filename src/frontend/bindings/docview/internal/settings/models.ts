@@ -98,6 +98,12 @@ export class General {
     "restoreSession": boolean;
 
     /**
+     * AlwaysNewTab opens every symbol clicked in the navigator in a new tab
+     * instead of replacing the page of the current one.
+     */
+    "alwaysNewTab": boolean;
+
+    /**
      * StartMinimized starts without showing the window: minimized to the
      * taskbar, or hidden in the tray when the tray icon is on.
      */
@@ -133,6 +139,9 @@ export class General {
         }
         if (!("restoreSession" in $$source)) {
             this["restoreSession"] = false;
+        }
+        if (!("alwaysNewTab" in $$source)) {
+            this["alwaysNewTab"] = false;
         }
         if (!("startMinimized" in $$source)) {
             this["startMinimized"] = false;

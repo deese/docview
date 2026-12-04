@@ -34,6 +34,9 @@ type General struct {
 	Language string `json:"language"`
 	// RestoreSession reopens the tabs of the previous run at startup.
 	RestoreSession bool `json:"restoreSession"`
+	// AlwaysNewTab opens every symbol clicked in the navigator in a new tab
+	// instead of replacing the page of the current one.
+	AlwaysNewTab bool `json:"alwaysNewTab"`
 	// StartMinimized starts without showing the window: minimized to the
 	// taskbar, or hidden in the tray when the tray icon is on.
 	StartMinimized bool `json:"startMinimized"`

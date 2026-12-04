@@ -19,6 +19,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "settings.json") // Save creates the folder
 	want := Default()
 	want.General.RestoreSession = false
+	want.General.AlwaysNewTab = true
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
