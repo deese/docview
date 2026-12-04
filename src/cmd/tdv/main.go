@@ -9,6 +9,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -24,7 +25,7 @@ import (
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "tdv:", err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
 }
 
@@ -36,10 +37,28 @@ func run() error {
 		markdown  = flag.Bool("md", false, "with -p, print the page as Markdown, e.g. for glow")
 		limit     = flag.Int("n", 20, "with -l, the maximum number of matches")
 		width     = flag.Int("w", 0, "with -p, the text width (default: the terminal's, or 100)")
+		asJSON    = flag.Bool("json", false, "with -l, print JSON (each match has a \"ref\" for -ref)")
+		ref       = flag.String("ref", "", "print this exact page (the \"ref\" of a -l -json match) instead of searching; implies -p")
+		outline   = flag.Bool("outline", false, "with -p, print only the headings of the page, as Markdown")
+		section   = flag.String("section", "", "with -p, print only the section under this heading, as Markdown")
+		maxChars  = flag.Int("max", 0, "with -p, cut the Markdown output to this many characters (0: no limit)")
 	)
 	flag.Usage = usage
 	flag.Parse()
 	query := strings.TrimSpace(strings.Join(flag.Args(), " "))
+
+	if *ref != "" {
+		*printPage = true
+	}
+	if (*outline || *section != "" || *maxChars > 0) && !*printPage {
+		return errors.New("-outline, -section and -max need -p or -ref")
+	}
+	if *outline && *section != "" {
+		return errors.New("-outline and -section cannot be combined")
+	}
+	if *asJSON && !*listOnly {
+		return errors.New("-json needs -l")
+	}
 
 	lib, err := openLibrary()
 	if err != nil {
@@ -49,9 +68,12 @@ func run() error {
 
 	switch {
 	case *listOnly:
-		return listMatches(lib, query, *limit)
+		return listMatches(lib, query, *limit, *asJSON)
 	case *printPage:
-		return printMatch(lib, query, *rawHTML, *markdown, *width)
+		return printMatch(lib, printOptions{
+			query: query, ref: *ref, rawHTML: *rawHTML, markdown: *markdown,
+			outline: *outline, section: *section, maxChars: *maxChars, width: *width,
+		})
 	}
 	return runTUI(lib, query)
 }
@@ -63,6 +85,11 @@ Searches the installed docsets. Scope a query to one docset with a prefix
 (py:split, tf:aws_s3_bucket) and to a symbol type with a second one
 (py:class:Session). With a query whose best match is exact, that page opens
 directly.
+
+For scripts and AI agents: tdv -l -json <query> lists matches with a "ref";
+tdv -ref <ref> -outline shows a page's headings, -ref <ref> -section <heading>
+prints one section, and -max N caps the output. Exit codes: 3 no match,
+4 no such section, 1 any other failure.
 
 Flags:
 `)

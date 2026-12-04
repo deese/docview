@@ -22,13 +22,24 @@ const defaultPrintWidth = 100
 var errNoMatch = errors.New("no match")
 
 // listMatches prints the matches of query as a table.
-func listMatches(lib *core.Library, query string, limit int) error {
+func listMatches(lib *core.Library, query string, limit int, asJSON bool) error {
 	if query == "" {
+		if asJSON {
+			return writeJSON(os.Stdout, lib.Docsets())
+		}
 		return listDocsets(lib)
 	}
 	results := lib.Search(query, limit)
+	if asJSON {
+		if err := writeJSON(os.Stdout, listEntries(results)); err != nil {
+			return err
+		}
+	}
 	if len(results) == 0 {
 		return errNoMatch
+	}
+	if asJSON {
+		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	for _, r := range results {
@@ -46,35 +57,64 @@ func listDocsets(lib *core.Library) error {
 	return w.Flush()
 }
 
-// printMatch renders the best match of query to stdout. The page is styled
-// when stdout is a terminal and plain text otherwise.
-func printMatch(lib *core.Library, query string, rawHTML, markdown bool, width int) error {
-	if query == "" {
-		return errors.New("-p needs a query")
+// printOptions is what -p prints and how.
+type printOptions struct {
+	query    string
+	ref      string // an exact page ("<docset id>/<path>"), instead of the best match of query
+	rawHTML  bool
+	markdown bool
+	outline  bool   // only the headings of the page (Markdown)
+	section  string // only the section under this heading (Markdown)
+	maxChars int    // cut the Markdown output to this many characters; 0 means no limit
+	width    int
+}
+
+// printMatch renders the best match of query (or the page ref names) to stdout.
+// The page is styled when stdout is a terminal and plain text otherwise;
+// -outline, -section and -max always print Markdown.
+func printMatch(lib *core.Library, o printOptions) error {
+	var docsetID, path string
+	if o.ref != "" {
+		var err error
+		if docsetID, path, err = splitRef(o.ref); err != nil {
+			return err
+		}
+	} else {
+		if o.query == "" {
+			return errors.New("-p needs a query")
+		}
+		results := lib.Search(o.query, 1)
+		if len(results) == 0 {
+			return errNoMatch
+		}
+		docsetID, path = results[0].DocsetID, results[0].Path
 	}
-	results := lib.Search(query, 1)
-	if len(results) == 0 {
-		return errNoMatch
-	}
-	best := results[0]
-	data, err := lib.Read(best.DocsetID, best.Path)
+	data, err := lib.Read(docsetID, path)
 	if err != nil {
 		return err
 	}
-	if rawHTML {
+	if o.rawHTML {
 		_, err = os.Stdout.Write(data)
 		return err
 	}
-	if markdown {
-		_, anchor, _ := strings.Cut(best.Path, "#")
+	if o.markdown || o.outline || o.section != "" || o.maxChars > 0 {
+		_, anchor, _ := strings.Cut(path, "#")
 		md, err := termdoc.Markdown(data, anchor)
 		if err != nil {
 			return err
 		}
-		_, err = io.WriteString(os.Stdout, md)
+		switch {
+		case o.outline:
+			md = outlineOf(md)
+		case o.section != "":
+			if md, err = sectionOf(md, o.section); err != nil {
+				return err
+			}
+		}
+		_, err = io.WriteString(os.Stdout, truncate(md, o.maxChars))
 		return err
 	}
-
+	width := o.width
 	tty := term.IsTerminal(os.Stdout.Fd())
 	if width <= 0 {
 		width = defaultPrintWidth
@@ -93,7 +133,7 @@ func printMatch(lib *core.Library, query string, rawHTML, markdown bool, width i
 		return err
 	}
 	start := 0
-	if _, anchor, ok := strings.Cut(best.Path, "#"); ok {
+	if _, anchor, ok := strings.Cut(path, "#"); ok {
 		start = page.AnchorLine(anchor)
 	}
 	_, err = fmt.Fprintln(os.Stdout, strings.Join(page.Lines[start:], "\n"))
